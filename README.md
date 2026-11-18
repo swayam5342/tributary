@@ -1,44 +1,76 @@
+<div align="center">
+
+<img src="web/public/favicon.svg" width="88" height="88" alt="Tributary">
+
 # Tributary
 
-A self-hosted file manager that turns several Google Drive accounts into one pool of storage.
+**Many Drive accounts, one pool.**
 
-**[Website](https://tributary.swayam.li)** · **[Try the demo](https://tributary.swayam.li/demo)** · **[Self-hosting guide](https://tributary.swayam.li/self-host)** · **[API guide](https://tributary.swayam.li/api-guide)** · **[Changelog](CHANGELOG.md)**
+`Tributary` is a self-hosted file manager, written in **Go** with a **React** web app, that turns several Google Drive accounts into **one pool of storage**. Link your accounts, then upload, organize, preview and share files from one place. Files **stay in your own Drive accounts**, streamed through the server and never stored on it.
 
-Link your Drive accounts, then upload, organize, preview and share files from one web app. Tributary keeps your files in your own Drive accounts, not on its own server.
+[![Go](https://img.shields.io/badge/Go-1.27-4cb3f0?style=flat-square&logo=go&logoColor=white&labelColor=0d3a55)](go.mod)
+[![Docker](https://img.shields.io/badge/run%20with-Docker%20Compose-4cb3f0?style=flat-square&logo=docker&logoColor=white&labelColor=0d3a55)](#getting-started)
+[![Postgres](https://img.shields.io/badge/storage-PostgreSQL-4cb3f0?style=flat-square&logo=postgresql&logoColor=white&labelColor=0d3a55)](#how-it-works)
+[![Docker Hub](https://img.shields.io/docker/v/swayam5342/tributary-api?style=flat-square&logo=docker&logoColor=white&labelColor=0d3a55&color=4cb3f0&label=tributary-api)](https://hub.docker.com/r/swayam5342/tributary-api)
+[![License](https://img.shields.io/badge/licence-MIT-4cb3f0?style=flat-square&logo=opensourceinitiative&logoColor=white&labelColor=0d3a55)](LICENSE)
+
+[**Website**](https://tributary.swayam.li) &nbsp;&middot;&nbsp; [Try the demo](https://tributary.swayam.li/demo) &nbsp;&middot;&nbsp; [Self-hosting guide](https://tributary.swayam.li/self-host) &nbsp;&middot;&nbsp; [API guide](https://tributary.swayam.li/api-guide) &nbsp;&middot;&nbsp; [Changelog](CHANGELOG.md)
+
+</div>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/media/files-light.webp">
   <img alt="The Tributary file browser, showing folders and a grid of photos, with the storage pool in the sidebar" src="docs/media/files-dark.webp">
 </picture>
 
-## See it in action
+<br>
+
+## Table of Contents
+
+| | |
+| :--- | :--- |
+| **Overview** | [See It in Action](#see-it-in-action) &middot; [What It Does](#what-it-does) &middot; [Screenshots](#screenshots) &middot; [How It Works](#how-it-works) |
+| **Setup** | [Getting Started](#getting-started) &middot; [Settings](#settings) &middot; [Docker Images](#docker-images) |
+| **Operate** | [Admin Commands](#admin-commands) &middot; [Changing the Look](#changing-the-look) |
+| **Reference** | [Security](#security) &middot; [Good to Know](#good-to-know) &middot; [Licence](#licence) |
+| **Testing** | [Development](#development) |
+
+<br>
+
+## See It in Action
 
 ![A tour of Tributary: viewing a photo, uploading files, dragging a file into a folder, making a Google link, moving files between accounts, and switching to the light theme](docs/media/demo.gif)
 
 [Watch this as a full-quality video](docs/media/demo.mp4).
 
-## What it does
+<br>
 
-- **One pool from many accounts.** Uploads go to the one you pick, or follow your routing: most free space, round robin or a priority order. An account that can't be reached is skipped.
-- **Real folders.** Folders appear in every linked account, inside a Drive folder named `dextro`.
-- **Large uploads that survive problems.** Files go up in pieces, so an upload can pause, resume and recover from a lost connection. You can upload a whole folder, or drag one onto the page.
-- **File management.** Sort, search, star files, see what's recent, drag files onto folders, and move things to a trash with Undo. Keyboard shortcuts cover search (`/`), trash (Delete), rename (F2) and select all (Ctrl+A). Images, video and PDFs preview in the app.
-- **Search like Gmail.** Filter with `type:image`, `size:>10mb`, `after:2026-01-31`, `owner:work`, `in:folder`, `is:starred` and `-word`, or from a menu, and sort the results.
-- **Encrypted folders.** New files in a folder you choose are encrypted before they reach Google, so only your server can read them.
-- **File checks.** Hear when a file goes missing or changes in Drive, and optionally read files back on a schedule to confirm they're intact.
-- **Find duplicates.** See files with the same content, by their hash, and how much space you'd get back.
-- **Text and code preview.** Open them in the viewer, along with photos, video and PDFs.
-- **Zip downloads.** Download a folder or a selection as one zip.
-- **Moving between accounts.** Move files to rebalance your accounts, or empty one before unlinking it. Each file is copied and checked before the old copy is removed.
-- **Google links.** Share one file with a public link, choosing whether people can view, comment or edit, with an optional expiry. These are off until the admin turns them on.
-- **Add from Drive.** Bring in files you already have in Drive, using Google's picker.
-- **Accounts for other people.** One admin creates users, each with their own files and linked accounts.
-- **API keys.** Scripts can upload and read files with a scoped key, including resumable uploads for large files.
-- **Warnings when it matters.** A banner says when an account can't be reached or is nearly full, and Reconnect repairs it.
-- **Daily database backups.** The Compose files copy the database into a `backups` folder and keep a week.
-- **Storage at a glance.** See how much photos, videos and documents take up across the pool.
-- **Light and dark themes.** Follows your device, or choose one.
-- **Admin commands.** Manage users and settings from the command line.
+## What It Does
+
+| Feature | What it means |
+| :--- | :--- |
+| **One pool from many accounts** | Uploads go to the account you pick, or follow your routing: most free space, round robin or a priority order. An account that can't be reached is skipped. |
+| **Real folders** | Folders appear in every linked account, inside a Drive folder named `dextro`. |
+| **Large uploads that survive problems** | Files go up in pieces, so an upload can pause, resume and recover from a lost connection. Upload a whole folder, or drag one onto the page. |
+| **File management** | Sort, search, star, see what's recent, drag onto folders, and trash with Undo. Shortcuts: search (`/`), trash (Delete), rename (F2), select all (Ctrl+A). |
+| **Search like Gmail** | Filter with `type:image`, `size:>10mb`, `after:2026-01-31`, `owner:work`, `in:folder`, `is:starred` and `-word`, or from a menu, and sort the results. |
+| **Encrypted folders** | New files in a folder you choose are encrypted before they reach Google, so only your server can read them. |
+| **File checks** | Hear when a file goes missing or changes in Drive, and optionally read files back on a schedule to confirm they're intact. |
+| **Find duplicates** | Files with the same content, by hash, and how much space you'd get back. |
+| **Preview** | Images, video, PDFs, text and code open in the viewer. |
+| **Zip downloads** | A folder or a selection as one zip. |
+| **Moving between accounts** | Rebalance accounts, or empty one before unlinking it. Each file is copied and checked before the old copy is removed. |
+| **Google links** | Share one file with a public link (view, comment or edit) with an optional expiry. Off until the admin turns them on. |
+| **Add from Drive** | Bring in files you already have in Drive, using Google's picker. |
+| **Accounts for other people** | One admin creates users, each with their own files and linked accounts. |
+| **API keys** | Scripts can upload and read files with a scoped key, including resumable uploads for large files. |
+| **Warnings when it matters** | A banner says when an account can't be reached or is nearly full, and Reconnect repairs it. |
+| **Daily database backups** | The Compose files copy the database into a `backups` folder and keep a week. |
+| **Storage at a glance** | How much photos, videos and documents take up across the pool. |
+| **Themes** | Light and dark; follows your device, or choose one. |
+| **Admin commands** | Manage users and settings from the command line. |
+
+<br>
 
 ## Screenshots
 
@@ -59,44 +91,49 @@ Link your Drive accounts, then upload, organize, preview and share files from on
 
 These show a demo with made-up accounts and [free sample photos](docs/media/CREDITS.md).
 
-## How it works
+<br>
 
-Tributary runs as three parts:
+## How It Works
 
 | Part | What it does |
-|---|---|
-| Go server | The API, the background jobs and the database migrations |
-| Node web server | Serves the React app and forwards API requests to the Go server |
-| PostgreSQL | Keeps accounts, folders, file records and the audit log |
+| :--- | :--- |
+| **Go server** | The API, the background jobs and the database migrations. |
+| **Node web server** | Serves the React app and forwards API requests to the Go server. |
+| **PostgreSQL** | Keeps accounts, folders, file records and the audit log. |
 
-File contents pass through the Go server as a stream on their way to and from Drive. They're never saved on the server, and memory use doesn't grow with file size. Your server's bandwidth is the limit, and a move between accounts uses it twice, once in and once out.
+File contents pass through the Go server as a stream on their way to and from Drive. They're never saved on the server, and memory use doesn't grow with file size. Your server's bandwidth is the limit, and a move between accounts uses it twice, once in and once out. Add from Drive and the sync move no file contents, and Google serves files opened through a Google link, so that traffic never reaches your server either.
 
-Add from Drive moves no file contents, and neither does the sync. Google serves files opened through a Google link, so that traffic never reaches your server either.
+> [!NOTE]
+> Tributary uses the `drive.file` scope, so it can only see files it created or that you chose in the picker. Anything else in your Drive stays invisible to it.
 
-Tributary uses the `drive.file` scope, so it can only see files it created or that you chose in the picker. Anything else in your Drive stays invisible to it.
+<br>
 
-## Getting started
+## Getting Started
 
 You need Docker, `make`, and a Google Cloud project.
 
-### 1. Set up Google
+**1. Set up Google**
 
 In the [Google Cloud console](https://console.cloud.google.com/):
 
-1. Enable the **Google Drive API**.
-2. Configure the OAuth consent screen, and add the `drive.file` scope.
-3. Create an **OAuth client ID** of type "Web application", with these authorized redirect URIs:
+| | Step |
+| :---: | :--- |
+| 1 | Enable the **Google Drive API**. |
+| 2 | Configure the OAuth consent screen, and add the `drive.file` scope. |
+| 3 | Create an **OAuth client ID** of type "Web application", with the two redirect URIs below. |
 
-   ```
-   http://127.0.0.1:3000/api/v1/auth/google/callback
-   http://127.0.0.1:3000/api/v1/storage/google/callback
-   ```
+```
+http://127.0.0.1:3000/api/v1/auth/google/callback
+http://127.0.0.1:3000/api/v1/storage/google/callback
+```
 
-While the consent screen is in "Testing" status, every account you link has to be added as a test user, and its token expires after 7 days.
+> [!WARNING]
+> While the consent screen is in "Testing" status, every account you link has to be added as a test user, and its token expires after 7 days.
 
-**For Add from Drive**, also enable the **Google Picker API** and create an API key limited to that API. Its allowed sites must include your app's address and `https://docs.google.com/*`.
+> [!TIP]
+> **For Add from Drive**, also enable the **Google Picker API** and create an API key limited to that API. Its allowed sites must include your app's address and `https://docs.google.com/*`.
 
-### 2. Configure
+**2. Configure**
 
 ```sh
 make env
@@ -110,9 +147,10 @@ GOOGLE_CLIENT_SECRET=your-client-secret
 GOOGLE_PICKER_API_KEY=your-key   # optional, turns on Add from Drive
 ```
 
+> [!IMPORTANT]
 > **Back up `ENCRYPTION_KEYS`.** It encrypts your stored Google tokens. Without it, every linked account has to be connected again.
 
-### 3. Start
+**3. Start**
 
 ```sh
 make up
@@ -122,12 +160,14 @@ Open <http://127.0.0.1:3000>. The first account you create becomes the admin, an
 
 `make up` stays in the foreground. To stop the stack and keep its data, press Ctrl+C or run `make down`.
 
+<br>
+
 ## Settings
 
 Docker Compose reads these from `.env`:
 
 | Setting | Required | What it does |
-|---|---|---|
+| :--- | :--- | :--- |
 | `POSTGRES_PASSWORD` | Yes | The database password. `make env` sets it. |
 | `ENCRYPTION_KEYS` | Yes | Encrypts stored Google tokens, as comma-separated `id:base64` entries of 32 random bytes. `make env` sets it. |
 | `ENCRYPTION_KEY_ID` | With several keys | Which key new values use. |
@@ -135,19 +175,22 @@ Docker Compose reads these from `.env`:
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | To link accounts | Set both or neither. Without them, Google sign-in and Drive are off. |
 | `GOOGLE_PICKER_API_KEY` | No | Turns on Add from Drive. |
 
-To rotate the encryption key, add a new key after a comma and point `ENCRYPTION_KEY_ID` at it. Keep the old key listed, because existing values still need it.
+To rotate the encryption key, add a new key after a comma and point `ENCRYPTION_KEY_ID` at it. Keep the old key listed, because existing values still need it. The admin can change the upload limit and turn Google links on or off in **Server settings**.
 
-The admin can change the upload limit and turn Google links on or off in **Server settings**.
+### Running on a Real Address
 
-### Running on a real address
+| Topic | What to do |
+| :--- | :--- |
+| **Encrypted files** | Choose **Encrypt new files** from a folder's menu. Only your server can read them, and everything but thumbnails and Google links keeps working. |
+| **More uploads at once** | Run over HTTPS, because browsers only use HTTP/2 there: 12 uploads can run instead of 4, up to 3 per account. `make cert` makes a local certificate, and `COMPOSE_PROFILES=https` with `PUBLIC_URL=https://127.0.0.1` in `.env` adds nginx in front. Add the new address to Google's redirect URIs too. |
+| **Sign-in cookies** | Session cookies are always `Secure`. Chrome accepts them on `http://127.0.0.1`, but any other address needs HTTPS, or sign-in won't stick. If you change `PUBLIC_URL`, update the redirect URIs in Google to match. |
 
-Files can be encrypted before they reach Google: choose **Encrypt new files** from a folder's menu. Only your server can read them, and everything but thumbnails and Google links keeps working. Back up `ENCRYPTION_KEYS` somewhere safe, because encrypted files can't be recovered without it.
+> [!WARNING]
+> Encrypted files can't be recovered without `ENCRYPTION_KEYS`. Back it up somewhere safe.
 
-For more uploads at once, run the app over HTTPS, because browsers only use HTTP/2 there: 12 can run instead of 4, up to 3 per account. `make cert` makes a local certificate, and `COMPOSE_PROFILES=https` with `PUBLIC_URL=https://127.0.0.1` in `.env` adds nginx in front. Add the new address to Google's redirect URIs too.
+<br>
 
-Session cookies are always `Secure`. Chrome accepts them on `http://127.0.0.1`, but any other address needs HTTPS, or sign-in won't stick. If you change `PUBLIC_URL`, update the redirect URIs in Google to match.
-
-## Admin commands
+## Admin Commands
 
 There's one admin. `make admin` runs these on the server:
 
@@ -156,29 +199,35 @@ make admin cmd="help"
 ```
 
 | Command | What it does |
-|---|---|
-| `status` | How the server, accounts and background jobs are doing |
-| `sync` | Match Tributary to every linked account now |
-| `users` | List every user |
-| `create-user <email>` | Add a user and print a temporary password |
-| `delete-user <email> --yes` | Delete a user. Leave off `--yes` to see what that does |
-| `reset-password <email>` | Print a temporary password, for someone locked out, the admin included |
-| `transfer-admin <email>` | Hand the admin role to someone else |
-| `links [on\|off]` | Show or set whether people can make Google links |
-| `upload-limit [GiB]` | Show or set the largest upload |
+| :--- | :--- |
+| `status` | How the server, accounts and background jobs are doing. |
+| `sync` | Match Tributary to every linked account now. |
+| `users` | List every user. |
+| `create-user <email>` | Add a user and print a temporary password. |
+| `delete-user <email> --yes` | Delete a user. Leave off `--yes` to see what that does. |
+| `reset-password <email>` | Print a temporary password, for someone locked out, the admin included. |
+| `transfer-admin <email>` | Hand the admin role to someone else. |
+| `links [on\|off]` | Show or set whether people can make Google links. |
+| `upload-limit [GiB]` | Show or set the largest upload. |
 
-For example:
+<details open>
+<summary><b>Examples</b> (<code>make admin</code>)</summary>
 
 ```sh
 make admin cmd="create-user someone@example.org"
 make admin cmd="links on"
 ```
 
-Without `make`, run `docker compose exec api /tributary-cli <command>`. In Git Bash, put `MSYS_NO_PATHCONV=1` in front of it.
+</details>
+
+> [!TIP]
+> Without `make`, run `docker compose exec api /tributary-cli <command>`. In Git Bash, put `MSYS_NO_PATHCONV=1` in front of it.
 
 These show accounts and counts, never what anyone stores, and changes appear in the audit log. In the app, **Server status** shows the same health information and has a **Run now** button for each background job, and the **Audit log** records sign-ins, settings changes, links and permanent deletes.
 
-## Changing the look
+<br>
+
+## Changing the Look
 
 Every colour in the app is a named token in one file, [`web/src/theme.css`](web/src/theme.css), with a value for each theme:
 
@@ -201,31 +250,77 @@ Every colour in the app is a named token in one file, [`web/src/theme.css`](web/
 
 Change a value there and it changes everywhere. The tokens are grouped by purpose: surfaces, text, the main button, lines, danger, storage levels, and shadows.
 
-To add a new token:
-
-1. Add it to both themes in `theme.css`.
-2. Map it in the `@theme inline` block in `web/src/index.css`, for example `--color-brand: var(--brand);`.
-3. Use it as a class, such as `bg-brand` or `text-brand`.
+| | To add a new token |
+| :---: | :--- |
+| 1 | Add it to both themes in `theme.css`. |
+| 2 | Map it in the `@theme inline` block in `web/src/index.css`, for example `--color-brand: var(--brand);`. |
+| 3 | Use it as a class, such as `bg-brand` or `text-brand`. |
 
 Components should use token names only, never a colour value. Keep text at a contrast of at least 4.5:1 against its background in both themes.
 
-## Development
+<br>
 
-| Command | What it does |
-|---|---|
-| `make tools` | Install the pinned Go tools into `bin/`. The first `sqlc` build is slow on Windows. |
-| `make generate` | Regenerate code from the SQL queries and `api/openapi.yaml` |
-| `make check-generated` | Fail if generated code is out of date |
-| `make build` | Build the frontend and the Go server |
-| `make lint` | Run golangci-lint, oxlint and the TypeScript compiler |
-| `make test` | Run the Go and web server tests. Docker must be running. |
-| `make run` | Run the Go server locally |
-| `make dev-web` | Run the Vite dev server, proxying the API to `localhost:8080` |
-| `make migration name=add_users` | Create a database migration |
+## Security
+
+| Area | How it's handled |
+| :--- | :--- |
+| **Files are private** | The only public access Tributary ever creates is a Google link a person chose to make, on one file, and only if the admin has turned links on. Every link is listed on one page, audited, and ended when its file goes to the trash. |
+| **Google tokens** | Encrypted at rest with AES-256-GCM. The server refuses to start with placeholder secrets. |
+| **Sessions and API keys** | `HttpOnly`, `Secure` cookies stored hashed; API keys stored hashed. Keys can't delete anything permanently or touch links. |
+| **Uploaded content** | Served with a sandbox policy. Only images, video and PDFs display in the browser; everything else downloads. |
+| **Data access** | Every query that loads user data is scoped to that user. |
+
+> [!IMPORTANT]
+> To report a security problem, please see [SECURITY.md](SECURITY.md).
+
+<br>
+
+## Docker Images
+
+Ready-built images are on Docker Hub as [`swayam5342/tributary-api`](https://hub.docker.com/r/swayam5342/tributary-api) and [`swayam5342/tributary-web`](https://hub.docker.com/r/swayam5342/tributary-web), for amd64 and arm64. [`website/public/docker-compose.yml`](website/public/docker-compose.yml) runs them without building anything, and the [self-hosting guide](https://tributary.swayam.li/self-host) walks through it.
+
+<br>
+
+## Good to Know
+
+| Topic | Detail |
+| :--- | :--- |
+| **The name** | Tributary used to be called dextro. That's why the folder in your Drive, the database and the `DEXTRO_` settings still use the old name: changing them would lose track of data that's already there. |
+| **Encrypted files need your key** | They stay in Drive if you stop using Tributary, but can't be read without `ENCRYPTION_KEYS`. Their names stay visible in Drive. |
+| **A file lives whole in one account** | Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room. |
+| **Manual Drive changes** | Mostly aren't copied back. Deletions are noticed, but renames and moves aren't. |
+| **The trash is Tributary's own** | It doesn't appear in Drive, and it only empties when you tell it to. |
+| **Link expiry needs the server running** | Google has no expiry for public links, so Tributary removes them itself. If the server is off at that moment, the link keeps working until it's back. |
+| **Removing an account or user** | Leaves their files in Drive; Tributary only forgets them. Deleting a user also leaves any Google links they made working. |
+| **Moves are one at a time** | Each file costs several Google requests, so moving thousands of small files takes hours. They run in the background, so you can close the browser. |
+| **Zips take time for many files** | Google takes about a second to start sending each one. |
+
+<br>
+
+## Licence
+
+Tributary is released under the [MIT licence](LICENSE).
+
+<br>
+
+## Development
 
 Requirements: Go 1.27, Node 22 and pnpm.
 
-### Where things are
+| Command | What it does |
+| :--- | :--- |
+| `make tools` | Install the pinned Go tools into `bin/`. The first `sqlc` build is slow on Windows. |
+| `make generate` | Regenerate code from the SQL queries and `api/openapi.yaml`. |
+| `make check-generated` | Fail if generated code is out of date. |
+| `make build` | Build the frontend and the Go server. |
+| `make lint` | Run golangci-lint, oxlint and the TypeScript compiler. |
+| `make test` | Run the Go and web server tests. Docker must be running. |
+| `make run` | Run the Go server locally. |
+| `make dev-web` | Run the Vite dev server, proxying the API to `localhost:8080`. |
+| `make migration name=add_users` | Create a database migration. |
+
+<details>
+<summary><b>Where things are</b></summary>
 
 ```
 api/openapi.yaml     The API contract. Change this first, then run make generate.
@@ -244,34 +339,9 @@ web/server           The production web server
 
 Each backend feature has a `handler.go` for HTTP, a `service.go` for rules and a `store.go` for the database. [`CLAUDE.md`](CLAUDE.md) explains the design in full, including the reasoning behind the less obvious decisions.
 
-## Security
+</details>
 
-- Files are private. The only public access Tributary ever creates is a Google link that a person chose to make, on one file, and only if the admin has turned links on. Every link is listed on one page, audited, and ended when its file goes to the trash.
-- Google tokens are encrypted at rest with AES-256-GCM, and the server refuses to start with placeholder secrets.
-- Sessions use `HttpOnly`, `Secure` cookies stored hashed, and API keys are stored hashed. Keys can't delete anything permanently or touch links.
-- Uploaded content is served with a sandbox policy. Only images, video and PDFs display in the browser, and everything else downloads.
-- Every query that loads user data is scoped to that user.
-
-## Docker images
-
-Ready-built images are on Docker Hub as [`swayam5342/tributary-api`](https://hub.docker.com/r/swayam5342/tributary-api) and [`swayam5342/tributary-web`](https://hub.docker.com/r/swayam5342/tributary-web), for amd64 and arm64. [`website/public/docker-compose.yml`](website/public/docker-compose.yml) runs them without building anything, and the [self-hosting guide](https://tributary.swayam.li/self-host) walks through it.
-
-## Reporting a security problem
-
-Please see [SECURITY.md](SECURITY.md).
-
-## Licence
-
-Tributary is released under the [MIT licence](LICENSE).
-
-## Good to know
-
-- **The name.** Tributary used to be called dextro. That's why the folder in your Drive, the database and the `DEXTRO_` settings still use the old name: changing them would lose track of data that's already there.
-- **Encrypted files need your key.** They stay in Drive if you stop using Tributary, but can't be read without `ENCRYPTION_KEYS`. Their names stay visible in Drive.
-- **A file lives whole in one account.** Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room.
-- **Changes made by hand in Drive mostly aren't copied back.** Deletions are noticed, but renames and moves aren't.
-- **The trash is Tributary's own.** It doesn't appear in Drive, and it only empties when you tell it to.
-- **Link expiry needs the server running.** Google has no expiry for public links, so Tributary removes them itself. If the server is off at that moment, the link keeps working until it's back.
-- **Removing an account or user leaves their files in Drive.** Tributary only forgets them. Deleting a user also leaves any Google links they made working.
-- **Moves are one at a time.** Each file costs several Google requests, so moving thousands of small files takes hours. They run in the background, so you can close the browser.
-- **Zips take time for many files.** Google takes about a second to start sending each one.
+```sh
+make lint
+make test
+```
