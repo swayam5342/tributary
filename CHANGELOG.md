@@ -4,6 +4,25 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
+## 0.2.1 (6 December 2026)
+
+### Security
+
+- go-jose, which checks Google sign-in, is updated past its security advisories. The test tools are updated past theirs too, though they aren't in the images.
+
+### Changed
+
+- Tributary has a logo: water held in storage. It's in the app, the browser tab and the website. **Storage** in the menu now has a hard drive icon, so it doesn't look like the logo.
+
+### Fixed
+
+- After the admin turned Google links on, file menus could take up to 30 seconds to offer them. They now do straight away.
+- Opening a menu or dialog logged a Content-Security-Policy error in the browser's console. It doesn't any more.
+
+### Upgrading
+
+Nothing in the database changes. Change the image versions in `docker-compose.yml` to `0.2.1`, or download the file again, then run `docker compose pull` and `docker compose up -d`.
+
 ## 0.2.0 (6 December 2026)
 
 ### Added
