@@ -80,7 +80,7 @@ function removeText(files: AccountFiles | undefined): string {
   if (held === 0) {
     return "Tributary will forget its token. Nothing is stored in it.";
   }
-  return `Tributary will forget its token and stop showing the ${count(held, "file")} stored in it, trash included. They stay in that Drive. Files with a copy in another account carry on from the copy, and a file split across accounts leaves along with any part here. To keep the rest in Tributary, empty the account first.`;
+  return `Tributary will forget its token and stop showing the ${count(held, "file")} stored in it, trash included. They stay in that Drive. Files with a copy in another account carry on from the copy, and so do split files whose parts here have copies. Other split files with a part here leave with it. To keep the rest in Tributary, empty the account first.`;
 }
 
 /** How uploads choose an account. With one account there's nothing to choose. */

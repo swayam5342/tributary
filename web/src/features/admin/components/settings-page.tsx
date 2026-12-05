@@ -70,8 +70,8 @@ function SplitFiles({ enabled }: { enabled: boolean }) {
         <h2 className="font-semibold">Splitting large files is {enabled ? "on" : "off"}</h2>
         <p className="text-sm text-muted-foreground">
           A file too big for any one account is stored in parts across several, so the free space in all of them adds
-          up. A split file needs every account it's in, has no thumbnail, Google link or second copy, and can't be moved
-          to another account. Files that fit in one account are never split.
+          up. A split file needs every account it's in unless it keeps a second copy, has no thumbnail or Google link,
+          and can't be moved to another account. Files that fit in one account are never split.
         </p>
       </div>
       <FormError message={update.error?.message} />

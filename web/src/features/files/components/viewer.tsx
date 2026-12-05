@@ -120,12 +120,22 @@ export function Viewer({ file, previous, next, accountName, trashError, onShow, 
     ["Stored in", file.parts > 0 ? `${file.parts} parts, across accounts` : accountName(file.connection_id)],
     ["Added", formatDate(file.created_at)],
     ...(file.encrypted ? ([["Encryption", "Google only has this file encrypted"]] as [string, string][]) : []),
-    ...(file.copy_connection_id
-      ? ([["Copy in", accountName(file.copy_connection_id)]] as [string, string][])
-      : file.keep_copy
-        ? ([["Copy", "Not made yet"]] as [string, string][])
-        : []),
+    ...copyDetails(),
   ];
+
+  /** Where the second copy is. A split file's parts are copied one by one, each elsewhere. */
+  function copyDetails(): [string, string][] {
+    if (file.parts > 0 && file.copied_parts === file.parts) {
+      return [["Copy", "Every part, each in another account"]];
+    }
+    if (file.parts > 0 && (file.copied_parts > 0 || file.keep_copy)) {
+      return [["Copy", `${file.copied_parts} of ${file.parts} parts so far`]];
+    }
+    if (file.copy_connection_id) {
+      return [["Copy in", accountName(file.copy_connection_id)]];
+    }
+    return file.keep_copy ? [["Copy", "Not made yet"]] : [];
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

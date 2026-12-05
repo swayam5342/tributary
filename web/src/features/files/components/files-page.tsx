@@ -446,9 +446,9 @@ function Browser({
       { label: "Rename", icon: Pencil, run: () => setAction({ type: "rename", item, name: file.name }) },
       { label: "Move", icon: FolderInput, run: () => setAction({ type: "move", items: [item], name: file.name }) },
       // An added file is the person's own, and stays in the account it came from. A split
-      // file is in several, so it has no one account to move from or keep a copy apart from.
+      // file is in several, so it has no one account to move from.
       ...(canChangeAccount && !file.external && !shared && !split ? [toAccount] : []),
-      ...(file.external || split ? [] : copyEntry(item, file.keep_copy)),
+      ...(file.external ? [] : copyEntry(item, file.keep_copy)),
       ...((links?.enabled || shared) && !file.external && !file.encrypted && !split ? [linkEntry] : []),
       { label: "Move to trash", icon: Trash2, run: () => setAction({ type: "trash", items: [item], name: file.name }) },
     ];
