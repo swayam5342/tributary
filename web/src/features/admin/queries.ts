@@ -3,6 +3,7 @@ import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient } from 
 import { api } from "@/api/client";
 import { toApiError } from "@/api/errors";
 import type { components } from "@/api/schema";
+import { sharesQuery } from "@/features/files/queries";
 
 type SettingsUpdate = components["schemas"]["SettingsUpdate"];
 
@@ -27,7 +28,11 @@ export function useUpdateSettings() {
       }
       return data;
     },
-    onSuccess: (settings) => queryClient.setQueryData(settingsQuery.queryKey, settings),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(settingsQuery.queryKey, settings);
+      // The file menus read whether links are on from the shares list, which is otherwise cached.
+      void queryClient.invalidateQueries({ queryKey: sharesQuery.queryKey });
+    },
   });
 }
 
