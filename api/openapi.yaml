@@ -2519,8 +2519,8 @@ components:
           type: integer
           format: int64
           description: >
-            How long the next piece has to be. Only set for a file going into an encrypted
-            folder, where pieces have to be exactly this long.
+            How long the next piece has to be, exactly. Only set for a file going into an
+            encrypted folder, or one split across accounts.
         file:
           $ref: "#/components/schemas/File"
     SyncResult:

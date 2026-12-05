@@ -286,7 +286,7 @@ export interface components {
       received: number;
       last_modified: number;
       created_at: string;
-      /** How long the next piece has to be. Only set for a file going into an encrypted folder. */
+      /** How long the next piece has to be, exactly. Only set for a file going into an encrypted folder, or one split across accounts. */
       piece_bytes?: number;
       /** Present once the upload has finished. */
       file?: components["schemas"]["File"];

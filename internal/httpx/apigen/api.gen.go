@@ -911,7 +911,7 @@ type UploadSession struct {
 	LastModified int64               `json:"last_modified"`
 	Name         string              `json:"name"`
 
-	// PieceBytes How long the next piece has to be. Only set for a file going into an encrypted folder, where pieces have to be exactly this long.
+	// PieceBytes How long the next piece has to be, exactly. Only set for a file going into an encrypted folder, or one split across accounts.
 	PieceBytes *int64 `json:"piece_bytes,omitempty"`
 
 	// Received How much the storage account has kept.
