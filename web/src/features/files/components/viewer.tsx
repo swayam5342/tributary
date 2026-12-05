@@ -117,7 +117,7 @@ export function Viewer({ file, previous, next, accountName, trashError, onShow, 
   const details: [string, string][] = [
     ["Size", formatBytes(file.size)],
     ["Type", file.content_type],
-    ["Stored in", accountName(file.connection_id)],
+    ["Stored in", file.parts > 0 ? `${file.parts} parts, across accounts` : accountName(file.connection_id)],
     ["Added", formatDate(file.created_at)],
     ...(file.encrypted ? ([["Encryption", "Google only has this file encrypted"]] as [string, string][]) : []),
     ...(file.copy_connection_id

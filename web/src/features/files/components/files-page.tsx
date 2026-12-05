@@ -414,6 +414,7 @@ function Browser({
   function fileEntries(file: File): MenuEntry[] {
     const item: Item = { kind: "file", id: file.id };
     const shared = shares.has(file.id);
+    const split = file.parts > 0;
     const linkEntry: MenuEntry = {
       label: shared ? "Manage Google link" : "Get Google link",
       icon: Link2,
@@ -444,10 +445,11 @@ function Browser({
       { label: "Select", icon: CheckSquare, run: () => toggle(item) },
       { label: "Rename", icon: Pencil, run: () => setAction({ type: "rename", item, name: file.name }) },
       { label: "Move", icon: FolderInput, run: () => setAction({ type: "move", items: [item], name: file.name }) },
-      // An added file is the person's own, and stays in the account it came from.
-      ...(canChangeAccount && !file.external && !shared ? [toAccount] : []),
-      ...(file.external ? [] : copyEntry(item, file.keep_copy)),
-      ...((links?.enabled || shared) && !file.external && !file.encrypted ? [linkEntry] : []),
+      // An added file is the person's own, and stays in the account it came from. A split
+      // file is in several, so it has no one account to move from or keep a copy apart from.
+      ...(canChangeAccount && !file.external && !shared && !split ? [toAccount] : []),
+      ...(file.external || split ? [] : copyEntry(item, file.keep_copy)),
+      ...((links?.enabled || shared) && !file.external && !file.encrypted && !split ? [linkEntry] : []),
       { label: "Move to trash", icon: Trash2, run: () => setAction({ type: "trash", items: [item], name: file.name }) },
     ];
   }
@@ -470,7 +472,7 @@ function Browser({
   const canMoveSelection =
     canChangeAccount &&
     chosenFiles.length === selected.length &&
-    !chosenFiles.some((file) => file.external || shares.has(file.id));
+    !chosenFiles.some((file) => file.external || file.parts > 0 || shares.has(file.id));
 
   return (
     <div>

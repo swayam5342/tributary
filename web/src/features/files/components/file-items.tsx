@@ -38,9 +38,9 @@ export interface MenuEntry {
 
 const SHOW_ON_TOUCH = "[@media(hover:none)]:opacity-100";
 
-/** Text can be shown in the viewer, and an account can't picture what it can't read. */
+/** Text can be shown in the viewer, and an account can't picture what it can't read or only has part of. */
 function hasThumbnail(file: File): boolean {
-  return file.preview !== "none" && file.preview !== "text" && !file.encrypted;
+  return file.preview !== "none" && file.preview !== "text" && !file.encrypted && file.parts === 0;
 }
 
 export function Breadcrumbs({

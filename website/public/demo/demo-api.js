@@ -35,7 +35,7 @@
   ];
 
   const file = (id, name, size, type, preview, connection, parent, days) => ({
-    id, external: false, encrypted: false, keep_copy: false, copy_connection_id: null, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
+    id, external: false, encrypted: false, keep_copy: false, copy_connection_id: null, parts: 0, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
     starred: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days),
   });
   const files = [
