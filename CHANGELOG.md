@@ -10,7 +10,7 @@
 
 - Two-factor sign-in with an authenticator app, from the account page. It asks for a code after the password or Google, comes with ten recovery codes, and can be turned off for someone by the admin or with `tributary-cli reset-2fa`.
 - Second copies: choose **Keep a copy in another account** from a file's or folder's menu, and Tributary keeps a checked copy in a different linked account. If the first account fails or loses the file, it's read from the copy, and removing an account keeps every file that has one. Copies use space in the other account. If the database is ever lost, a sync puts copies back with their files.
-- Split files: with **Split large files** on in Server settings, a file too big for any one account is stored in parts across several, so the free space in all of them adds up. Files that fit in one account are never split. A split file needs every account it's in, has no thumbnail, Google link or second copy yet, and removing an account it has a part in removes it from Tributary.
+- Split files: with **Split large files** on in Server settings, a file too big for any one account is stored in parts across several, so the free space in all of them adds up. Files that fit in one account are never split. A split file has no thumbnail or Google link. **Keep a copy in another account** copies it part by part, each part somewhere other than its own account, so losing any one account loses nothing. Without a copy, removing an account it has a part in removes it from Tributary.
 - Recovery after a lost database now brings back files added from Drive and second copies too, from small private tags Tributary keeps on them in Drive. Files added before this version are tagged on their account's next sync.
 
 ## 0.1.3 (7 November 2026)

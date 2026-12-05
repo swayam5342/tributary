@@ -162,9 +162,10 @@ export default function SelfHost() {
         file too big for any one account is stored in parts across several instead. Files that fit in one account are never split.
       </p>
       <p>
-        A split file needs every account it's in, and has no thumbnail, Google link or second copy. Removing an account it has a part in
-        removes it from Tributary, though its other parts stay in Drive. If the database is ever lost, a sync puts it back together once it
-        has seen every part.
+        A split file has no thumbnail or Google link. Keep a copy of it and each part is copied to an account other than its own, so losing
+        any one account loses nothing. Without a copy, it needs every account it's in, and removing one that has a part removes it from
+        Tributary, though its other parts stay in Drive. If the database is ever lost, a sync puts it back together once it has seen every
+        part.
       </p>
     </section>
 
