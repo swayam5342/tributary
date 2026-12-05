@@ -632,3 +632,24 @@ func testSplitCancel(t *testing.T, f *uploadFixture) {
 		t.Errorf("a still holds %d", na)
 	}
 }
+
+func TestParsePartTag(t *testing.T) {
+	id := uuid.New()
+	info, ok := parsePartTag(partTags(id, 1, 3, 512, 1024))
+	if !ok || info.splitID != id || info.index != 1 || info.count != 3 || info.offset != 512 || info.total != 1024 {
+		t.Fatalf("round trip = %+v, %v", info, ok)
+	}
+	for _, tag := range []string{
+		id.String() + "/0/4294967297/0/10", // a count past 32 bits
+		id.String() + "/4294967296/4294967297/0/10",
+		id.String() + "/2/2/0/10",  // index past the count
+		id.String() + "/0/2/10/10", // offset past the end
+		id.String() + "/-1/2/0/10",
+		id.String() + "/0/2/0",
+		"not-a-uuid/0/2/0/10",
+	} {
+		if _, ok := parsePartTag(map[string]string{partTag: tag}); ok {
+			t.Errorf("parsePartTag(%q) was accepted", tag)
+		}
+	}
+}
