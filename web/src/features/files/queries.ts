@@ -104,6 +104,23 @@ export function useSetFolderEncryption() {
   });
 }
 
+/** Asks for a second copy of a file, or of everything in a folder, or stops asking. */
+export function useSetKeepCopy() {
+  const refresh = useRefreshFiles();
+  return useMutation({
+    mutationFn: async ({ item, keep }: { item: Item; keep: boolean }) => {
+      const options = { params: { path: { id: item.id } }, body: { keep_copy: keep } };
+      const { error, response } = await (item.kind === "file"
+        ? api.PUT("/api/v1/files/{id}/keep-copy", options)
+        : api.PUT("/api/v1/folders/{id}/keep-copy", options));
+      if (!response.ok) {
+        throw toApiError(error);
+      }
+    },
+    onSuccess: refresh,
+  });
+}
+
 export function useDismissProblem() {
   const refresh = useRefreshFiles();
   return useMutation({

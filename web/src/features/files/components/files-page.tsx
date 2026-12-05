@@ -3,6 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
   CheckSquare,
+  Copy,
+  CopyX,
   Download,
   Folder as FolderIcon,
   FolderInput,
@@ -47,6 +49,7 @@ import {
   useMoveToTrash,
   useRename,
   useSetFolderEncryption,
+  useSetKeepCopy,
   useRestore,
   useSetStarred,
   zipUrl,
@@ -138,6 +141,7 @@ function Browser({
   const rename = useRename();
   const encryption = useSetFolderEncryption();
   const setStarred = useSetStarred();
+  const keepCopy = useSetKeepCopy();
   const trash = useMoveToTrash();
   const restore = useRestore();
   const sync = useSyncAccounts();
@@ -362,6 +366,33 @@ function Browser({
     };
   }
 
+  /** A second copy needs a second account. Turning it off deletes the copies. */
+  function copyEntry(item: Item, keep: boolean): MenuEntry[] {
+    if (!canChangeAccount) {
+      return [];
+    }
+    const folder = item.kind === "folder";
+    return [
+      {
+        label: keep ? (folder ? "Stop keeping copies" : "Stop keeping a copy") : "Keep a copy in another account",
+        icon: keep ? CopyX : Copy,
+        run: () =>
+          keepCopy.mutate(
+            { item, keep: !keep },
+            {
+              onSuccess: () =>
+                toast({
+                  message: keep
+                    ? "The copy will be deleted from the other account."
+                    : `A copy of ${folder ? "everything here" : "it"} will be made in another account.`,
+                }),
+              onError: (error) => toast({ message: failureMessage(error) }),
+            },
+          ),
+      },
+    ];
+  }
+
   function folderEntries(target: Folder): MenuEntry[] {
     const item: Item = { kind: "folder", id: target.id };
     return [
@@ -375,6 +406,7 @@ function Browser({
         icon: target.encrypted ? LockOpen : Lock,
         run: () => setAction({ type: "encrypt", folder: target }),
       },
+      ...copyEntry(item, target.keep_copy),
       { label: "Move to trash", icon: Trash2, run: () => setAction({ type: "trash", items: [item], name: target.name }) },
     ];
   }
@@ -414,6 +446,7 @@ function Browser({
       { label: "Move", icon: FolderInput, run: () => setAction({ type: "move", items: [item], name: file.name }) },
       // An added file is the person's own, and stays in the account it came from.
       ...(canChangeAccount && !file.external && !shared ? [toAccount] : []),
+      ...(file.external ? [] : copyEntry(item, file.keep_copy)),
       ...((links?.enabled || shared) && !file.external && !file.encrypted ? [linkEntry] : []),
       { label: "Move to trash", icon: Trash2, run: () => setAction({ type: "trash", items: [item], name: file.name }) },
     ];
@@ -537,6 +570,12 @@ function Browser({
         <p className="-mt-2.5 mb-[18px] flex items-center gap-1.5 text-[13px] text-muted-foreground">
           <Lock className="size-3.5" />
           New files here are encrypted.
+        </p>
+      )}
+      {!flat && folder.data?.keeps_copies && (
+        <p className="-mt-2.5 mb-[18px] flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <Copy className="size-3.5" />
+          Files here keep a copy in another account.
         </p>
       )}
 

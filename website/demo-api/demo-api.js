@@ -26,7 +26,7 @@
   ];
   const LIMIT = 15 * GB;
 
-  const folder = (id, name, parent, days) => ({ id, name, parent_id: parent, encrypted: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days) });
+  const folder = (id, name, parent, days) => ({ id, name, parent_id: parent, encrypted: false, keep_copy: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days) });
   const folders = [
     folder("survey", "Ganga survey", null, 40),
     folder("work", "Work", null, 30),
@@ -35,7 +35,7 @@
   ];
 
   const file = (id, name, size, type, preview, connection, parent, days) => ({
-    id, external: false, encrypted: false, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
+    id, external: false, encrypted: false, keep_copy: false, copy_connection_id: null, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
     starred: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days),
   });
   const files = [
@@ -133,6 +133,7 @@
       folders: folders.filter((f) => f.parent_id === (folderId ?? null) && !f.trashed_at),
       files: files.filter((f) => f.folder_id === (folderId ?? null) && !f.trashed_at),
       encrypted: path.some((f) => f.encrypted),
+      keeps_copies: path.some((f) => f.keep_copy),
     };
   }
 
@@ -155,9 +156,15 @@
     return total;
   }
 
+  // The demo has no background job, so a copy is made the moment it's asked for.
+  function copyNow(target, keep) {
+    target.copy_connection_id = keep ? (accounts.find((a) => a.id !== target.connection_id)?.id ?? null) : null;
+  }
+
   function storeUpload(upload) {
     const stored = file(newId(), upload.name, upload.size, upload.content_type || "application/octet-stream", "none", upload.connection_id, upload.folder_id ?? null, 0);
     stored.encrypted = contents(upload.folder_id).encrypted;
+    if (contents(upload.folder_id).keeps_copies) copyNow(stored, true);
     files.push(stored);
     return stored;
   }
@@ -356,7 +363,7 @@
     ["GET", /^\/api\/v1\/zip$/, () => refused("Zip downloads are off in this demo.")],
 
     ["GET", /^\/api\/v1\/transfers$/, () => ok({
-      transfers: [], waiting: 0, waiting_bytes: 0, failed: 0, removing: 0,
+      transfers: [], waiting: 0, waiting_bytes: 0, failed: 0, removing: 0, uncopied: 0,
       accounts: accounts.map((a) => ({ connection_id: a.id, files: files.filter((f) => f.connection_id === a.id).length, external_files: 0 })),
     })],
     ["POST", /^\/api\/v1\/transfers$/, (_, body) => {
@@ -372,6 +379,21 @@
       const found = folders.find((f) => f.id === id);
       if (!found) return missing();
       found.encrypted = body.encrypted;
+      return ok(found);
+    }],
+    ["PUT", /^\/api\/v1\/files\/([^/]+)\/keep-copy$/, ([, id], body) => {
+      const found = files.find((f) => f.id === id);
+      if (!found) return missing();
+      found.keep_copy = body.keep_copy;
+      copyNow(found, body.keep_copy);
+      return ok(found);
+    }],
+    ["PUT", /^\/api\/v1\/folders\/([^/]+)\/keep-copy$/, ([, id], body) => {
+      const found = folders.find((f) => f.id === id);
+      if (!found) return missing();
+      found.keep_copy = body.keep_copy;
+      const inside = (folderId) => folderId && (folderId === id || inside(folders.find((d) => d.id === folderId)?.parent_id));
+      for (const f of files) if (inside(f.folder_id)) copyNow(f, body.keep_copy || contents(f.folder_id).keeps_copies || f.keep_copy);
       return ok(found);
     }],
     ["GET", /^\/api\/v1\/file-checks$/, () => ok({ enabled: true, every_hours: 6, limit_bytes: 200 * MB, checkable_files: files.length, checked_files: files.length, problems: [] })],

@@ -120,6 +120,11 @@ export function Viewer({ file, previous, next, accountName, trashError, onShow, 
     ["Stored in", accountName(file.connection_id)],
     ["Added", formatDate(file.created_at)],
     ...(file.encrypted ? ([["Encryption", "Google only has this file encrypted"]] as [string, string][]) : []),
+    ...(file.copy_connection_id
+      ? ([["Copy in", accountName(file.copy_connection_id)]] as [string, string][])
+      : file.keep_copy
+        ? ([["Copy", "Not made yet"]] as [string, string][])
+        : []),
   ];
 
   return (
