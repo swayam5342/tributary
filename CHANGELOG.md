@@ -4,6 +4,12 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
+## Unreleased
+
+### Added
+
+- Two-factor sign-in with an authenticator app, from the account page. It asks for a code after the password or Google, comes with ten recovery codes, and can be turned off for someone by the admin or with `tributary-cli reset-2fa`.
+
 ## 0.1.3 (7 November 2026)
 
 ### Fixed

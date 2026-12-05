@@ -206,6 +206,7 @@ make admin cmd="help"
 | `create-user <email>` | Add a user and print a temporary password. |
 | `delete-user <email> --yes` | Delete a user. Leave off `--yes` to see what that does. |
 | `reset-password <email>` | Print a temporary password, for someone locked out, the admin included. |
+| `reset-2fa <email>` | Turn off two-factor sign-in, for someone who lost their phone and recovery codes. |
 | `transfer-admin <email>` | Hand the admin role to someone else. |
 | `links [on\|off]` | Show or set whether people can make Google links. |
 | `upload-limit [GiB]` | Show or set the largest upload. |
@@ -267,6 +268,7 @@ Components should use token names only, never a colour value. Keep text at a con
 | **Files are private** | The only public access Tributary ever creates is a Google link a person chose to make, on one file, and only if the admin has turned links on. Every link is listed on one page, audited, and ended when its file goes to the trash. |
 | **Google tokens** | Encrypted at rest with AES-256-GCM. The server refuses to start with placeholder secrets. |
 | **Sessions and API keys** | `HttpOnly`, `Secure` cookies stored hashed; API keys stored hashed. Keys can't delete anything permanently or touch links. |
+| **Two-factor sign-in** | Optional codes from an authenticator app, for password and Google sign-in alike, with one-time recovery codes. The secret is encrypted like Google tokens, and guesses are limited per account. |
 | **Uploaded content** | Served with a sandbox policy. Only images, video and PDFs display in the browser; everything else downloads. |
 | **Data access** | Every query that loads user data is scoped to that user. |
 

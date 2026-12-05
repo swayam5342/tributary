@@ -63,7 +63,7 @@
   };
   const user = {
     id: "demo-user", email: "you@example.com", role: "user", has_password: true, google_linked: false,
-    must_change_password: false, created_at: earlier(90),
+    must_change_password: false, two_factor_enabled: false, created_at: earlier(90),
   };
 
   const refused = (message) => ({ status: 400, body: { error: { code: "demo", message, request_id: "demo" } } });
@@ -240,6 +240,7 @@
     ["POST", /^\/api\/v1\/auth\/login$/, () => { state.signedIn = true; return ok(user); }],
     ["POST", /^\/api\/v1\/auth\/logout$/, () => { state.signedIn = false; return done(); }],
     ["POST", /^\/api\/v1\/auth\/password$/, () => done()],
+    ["POST", /^\/api\/v1\/auth\/two-factor\/setup$/, () => refused("Two-factor sign-in is off in this demo.")],
     ["POST", /^\/api\/v1\/auth\/google\/link$/, () => refused("Linking a Google account is off in this demo.")],
     ["GET", /^\/api\/v1\/auth\/sessions$/, () => ok([{ id: "this", current: true, user_agent: navigator.userAgent, ip: "127.0.0.1", created_at: earlier(1), last_seen_at: now(), expires_at: earlier(-30) }])],
     ["DELETE", /^\/api\/v1\/auth\/sessions\/[^/]+$/, () => done()],

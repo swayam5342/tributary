@@ -48,6 +48,7 @@ const COMMANDS = [
   ["users", "List the accounts on this server"],
   ["create-user", "Add someone"],
   ["reset-password", "Set a new password, which they'll have to replace"],
+  ["reset-2fa", "Turn off two-factor sign-in for someone who lost their phone"],
   ["delete-user", "Remove an account. Their files stay in their Drive"],
   ["transfer-admin", "Hand the admin role to someone else"],
   ["sync", "Check every linked account against Drive now"],
