@@ -680,8 +680,10 @@ h2 {
 
 /* Documentation */
 .not-found {
-  max-width: 640px;
-  padding: 96px var(--inset) 120px;
+  display: grid;
+  justify-items: center;
+  padding: 140px var(--inset) 160px;
+  text-align: center;
 }
 
 .not-found h1 {
@@ -703,6 +705,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  justify-content: center;
   margin-top: 28px;
 }
 
