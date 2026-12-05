@@ -150,7 +150,8 @@ export default function SelfHost() {
       </p>
       <p>
         If the first account fails or loses the file, it's read from the copy, and removing an account keeps every file that has one. If the
-        database is ever lost, a sync brings copies back as ordinary files, which the Duplicates page finds.
+        database is ever lost, a sync puts copies back with their files. A copy whose file isn't in any linked account waits a day, to give you
+        time to link the rest, then comes back as a file of its own.
       </p>
     </section>
 
