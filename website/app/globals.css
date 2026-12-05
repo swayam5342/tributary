@@ -679,6 +679,33 @@ h2 {
 }
 
 /* Documentation */
+.not-found {
+  max-width: 640px;
+  padding: 96px var(--inset) 120px;
+}
+
+.not-found h1 {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.not-found p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+
 .docs {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
