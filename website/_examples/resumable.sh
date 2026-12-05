@@ -1,7 +1,6 @@
 # Set UPLOAD_ID to pick up an upload that stopped. Needs jq.
 FILE=big.iso
 SIZE=$(wc -c < "$FILE")
-PIECE=$((8 * 1024 * 1024)) # every piece but the last must be a multiple of 256 KiB
 AUTH="Authorization: Bearer $TRIBUTARY_KEY"
 
 if [ -z "$UPLOAD_ID" ]; then
@@ -12,8 +11,9 @@ fi
 echo "Upload $UPLOAD_ID"
 
 SESSION=$(curl -s "$TRIBUTARY_URL/api/v1/uploads/$UPLOAD_ID" -H "$AUTH")
-while [ "$(echo "$SESSION" | jq -r '.file.id // empty')" = "" ]; do
+until echo "$SESSION" | jq -e .file > /dev/null; do
   OFFSET=$(echo "$SESSION" | jq -r .received)
+  PIECE=$(echo "$SESSION" | jq -r ".piece_bytes // $((8 * 1024 * 1024))")
   SESSION=$(tail -c +$((OFFSET + 1)) "$FILE" | head -c "$PIECE" |
     curl -s -X PUT "$TRIBUTARY_URL/api/v1/uploads/$UPLOAD_ID/chunk?offset=$OFFSET" \
       -H "$AUTH" --data-binary @-)

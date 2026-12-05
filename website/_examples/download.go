@@ -7,10 +7,8 @@ import (
 )
 
 func main() {
-	base, key := os.Getenv("TRIBUTARY_URL"), os.Getenv("TRIBUTARY_KEY")
-
-	req, _ := http.NewRequest("GET", base+"/api/v1/files/"+os.Getenv("FILE_ID")+"/content", nil)
-	req.Header.Set("Authorization", "Bearer "+key)
+	req, _ := http.NewRequest("GET", os.Getenv("TRIBUTARY_URL")+"/api/v1/files/"+os.Getenv("FILE_ID")+"/content", nil)
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIBUTARY_KEY"))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		panic(err)
@@ -25,7 +23,7 @@ func main() {
 		panic(err)
 	}
 	defer out.Close()
-	if _, err := io.Copy(out, res.Body); err != nil {
+	if _, err := io.Copy(out, res.Body); err != nil { // streams to disk
 		panic(err)
 	}
 }

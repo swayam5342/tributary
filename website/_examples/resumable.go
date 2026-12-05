@@ -7,38 +7,17 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
-// Every piece but the last must be a multiple of 256 KiB.
-const piece = 8 << 20
-
-type session struct {
+type upload struct {
 	ID       string
 	Received int64
-	File     *struct{ ID string }
+	Pieces   int64                `json:"piece_bytes"` // an exact length, if the server asks for one
+	File     *struct{ ID string } // set once it's finished
 }
 
 func main() {
-	base, key := os.Getenv("TRIBUTARY_URL"), os.Getenv("TRIBUTARY_KEY")
-
-	send := func(method, path string, body io.Reader) session {
-		req, _ := http.NewRequest(method, base+path, body)
-		req.Header.Set("Authorization", "Bearer "+key)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			panic(err)
-		}
-		defer res.Body.Close()
-		if res.StatusCode >= 300 {
-			panic(res.Status)
-		}
-		var s session
-		if err := json.NewDecoder(res.Body).Decode(&s); err != nil {
-			panic(err)
-		}
-		return s
-	}
-
 	file, err := os.Open("big.iso")
 	if err != nil {
 		panic(err)
@@ -46,23 +25,46 @@ func main() {
 	defer file.Close()
 	info, _ := file.Stat()
 
-	uploadID := os.Getenv("UPLOAD_ID") // set this to pick up an upload that stopped
-	if uploadID == "" {
-		start, _ := json.Marshal(map[string]any{"name": "big.iso", "size": info.Size()})
-		uploadID = send("POST", "/api/v1/uploads", bytes.NewReader(start)).ID
+	// Set UPLOAD_ID to pick up an upload that stopped.
+	var u upload
+	id := os.Getenv("UPLOAD_ID")
+	if id == "" {
+		send("POST", "", strings.NewReader(fmt.Sprintf(`{"name": "big.iso", "size": %d}`, info.Size())), &u)
+		id = u.ID
 	}
-	fmt.Println("Upload", uploadID)
+	fmt.Println("Upload", id)
 
-	// Ask where things really stand, because the account may have kept less than was sent.
-	s := send("GET", "/api/v1/uploads/"+uploadID, nil)
-	buffer := make([]byte, piece)
-	for s.File == nil {
-		n, err := file.ReadAt(buffer, s.Received)
+	// Ask where it really stands, because the account may have kept less than was sent.
+	send("GET", "/"+id, nil, &u)
+	for u.File == nil {
+		size := int64(8 << 20) // 8 MiB, a multiple of 256 KiB, unless the server asks for an exact length
+		if u.Pieces > 0 {
+			size = u.Pieces
+		}
+		piece := make([]byte, size)
+		n, err := file.ReadAt(piece, u.Received)
 		if err != nil && err != io.EOF {
 			panic(err)
 		}
-		path := fmt.Sprintf("/api/v1/uploads/%s/chunk?offset=%d", uploadID, s.Received)
-		s = send("PUT", path, bytes.NewReader(buffer[:n]))
+		send("PUT", fmt.Sprintf("/%s/chunk?offset=%d", id, u.Received), bytes.NewReader(piece[:n]), &u)
 	}
-	fmt.Println(s.File.ID)
+	fmt.Println(u.File.ID)
+}
+
+func send(method, path string, body io.Reader, out *upload) {
+	req, _ := http.NewRequest(method, os.Getenv("TRIBUTARY_URL")+"/api/v1/uploads"+path, body)
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIBUTARY_KEY"))
+	if method == "POST" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		panic(res.Status)
+	}
+	*out = upload{}
+	json.NewDecoder(res.Body).Decode(out)
 }

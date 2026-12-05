@@ -1,38 +1,34 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 )
 
 func main() {
-	base, key := os.Getenv("TRIBUTARY_URL"), os.Getenv("TRIBUTARY_KEY")
-	fileID := os.Getenv("FILE_ID")
-
-	send := func(method, path string, body any) *http.Response {
-		data, _ := json.Marshal(body)
-		req, _ := http.NewRequest(method, base+path, bytes.NewReader(data))
-		req.Header.Set("Authorization", "Bearer "+key)
-		req.Header.Set("Content-Type", "application/json")
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			panic(err)
-		}
-		if res.StatusCode >= 300 {
-			panic(res.Status)
-		}
-		return res
-	}
-
-	res := send("POST", "/api/v1/folders", map[string]any{"name": "Reports", "parent_id": nil})
-	defer res.Body.Close()
+	file := "/files/" + os.Getenv("FILE_ID")
 	var folder struct{ ID string }
-	if err := json.NewDecoder(res.Body).Decode(&folder); err != nil {
+	send("POST", "/folders", `{"name": "Reports", "parent_id": null}`, &folder)
+	send("POST", file+"/move", `{"folder_id": "`+folder.ID+`"}`, nil)
+	send("PATCH", file, `{"name": "March report.pdf"}`, nil)
+}
+
+// send makes a request with a JSON body, and reads the answer into out if it's given.
+func send(method, path, body string, out any) {
+	req, _ := http.NewRequest(method, os.Getenv("TRIBUTARY_URL")+"/api/v1"+path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIBUTARY_KEY"))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
 		panic(err)
 	}
-
-	send("POST", "/api/v1/files/"+fileID+"/move", map[string]any{"folder_id": folder.ID}).Body.Close()
-	send("PATCH", "/api/v1/files/"+fileID, map[string]any{"name": "March report.pdf"}).Body.Close()
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		panic(res.Status)
+	}
+	if out != nil {
+		json.NewDecoder(res.Body).Decode(out)
+	}
 }

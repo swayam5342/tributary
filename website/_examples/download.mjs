@@ -1,10 +1,8 @@
-import { createWriteStream } from "node:fs";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { writeFile } from "node:fs/promises";
 
-const base = process.env.TRIBUTARY_URL;
+const base = process.env.TRIBUTARY_URL + "/api/v1";
 const headers = { Authorization: `Bearer ${process.env.TRIBUTARY_KEY}` };
 
-const response = await fetch(`${base}/api/v1/files/${process.env.FILE_ID}/content`, { headers });
+const response = await fetch(`${base}/files/${process.env.FILE_ID}/content`, { headers });
 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-await pipeline(Readable.fromWeb(response.body), createWriteStream("report.pdf"));
+await writeFile("report.pdf", response.body); // streams to disk
