@@ -47,7 +47,7 @@
     file("budget", "Budget 2026.xlsx", 340 * 1024, "application/vnd.ms-excel", "none", "south", "work", 9),
     file("notes", "Meeting notes.docx", 88 * 1024, "application/msword", "none", "north", "work", 6),
     file("rennell-copy", "Rennell, An Actual Survey (copy).jpg", 44 * MB, "image/jpeg", "image", "north", "work", 5),
-    file("survey-notes", "Survey notes.md", 4 * 1024, "text/markdown", "text", "north", "work", 3),
+    file("survey-notes", "Survey notes.md", 3041, "text/markdown", "text", "north", "work", 3),
     { ...file("tax-2025", "Tax return 2025.pdf", 1.2 * MB, "application/pdf", "pdf", "south", "private", 25), encrypted: true },
     file("inv-1", "Invoice 1041.pdf", 210 * 1024, "application/octet-stream", "none", "creek", "invoices", 20),
     file("inv-2", "Invoice 1042.pdf", 196 * 1024, "application/octet-stream", "none", "north", "invoices", 18),

@@ -19,6 +19,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (id === "rennell-copy") {
     return redirect("/media/demo/rennell-survey.webp");
   }
+  if (id === "survey-notes" && kind === "content") {
+    return redirect("/media/demo/survey-notes.md");
+  }
   if (PICTURES.has(id) && (kind === "content" || kind === "thumbnail")) {
     return redirect(`/media/demo/${id}.webp`);
   }
