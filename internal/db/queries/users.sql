@@ -11,7 +11,11 @@ SELECT u.*,
        EXISTS (
            SELECT 1 FROM user_identities i
            WHERE i.user_id = u.id AND i.provider = 'google'
-       ) AS google_linked
+       ) AS google_linked,
+       EXISTS (
+           SELECT 1 FROM two_factor t
+           WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL
+       ) AS two_factor_enabled
 FROM users u
 WHERE u.id = $1;
 
@@ -41,6 +45,10 @@ SELECT u.id, u.email, u.role, u.password_hash, u.must_change_password, u.created
            SELECT 1 FROM user_identities i
            WHERE i.user_id = u.id AND i.provider = 'google'
        ) AS google_linked,
+       EXISTS (
+           SELECT 1 FROM two_factor t
+           WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL
+       ) AS two_factor_enabled,
        (SELECT count(*) FROM storage_connections c WHERE c.user_id = u.id) AS linked_accounts
 FROM users u
 ORDER BY u.created_at, u.id;

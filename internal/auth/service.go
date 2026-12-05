@@ -15,6 +15,7 @@ import (
 
 	"github.com/swayam5342/tributary/internal/audit"
 	"github.com/swayam5342/tributary/internal/httpx"
+	"github.com/swayam5342/tributary/internal/secrets"
 )
 
 // Roles a user can have.
@@ -56,6 +57,7 @@ type User struct {
 	GoogleLinked bool
 	// MustChangePassword is set when someone else chose the password.
 	MustChangePassword bool
+	TwoFactorEnabled   bool
 	CreatedAt          time.Time
 }
 
@@ -76,11 +78,13 @@ type Client struct {
 }
 
 // Issued is a new session. Token is the only copy of the secret; the database
-// keeps just its hash.
+// keeps just its hash. When the account has two-factor sign-in, there's no session
+// yet: Challenge is set instead, for CompleteSignIn.
 type Issued struct {
 	User      User
 	Token     string
 	ExpiresAt time.Time
+	Challenge string
 }
 
 // GoogleIdentity is what Google reports about the person signing in. Subject is
@@ -95,17 +99,23 @@ type GoogleIdentity struct {
 type Service struct {
 	store  *Store
 	hasher *hasher
+	// keyring seals two-factor secrets and sign-in challenges.
+	keyring *secrets.Keyring
+	// clock is what two-factor codes and challenges are timed by.
+	clock func() time.Time
 	// decoyHash gives logins for unknown emails the same cost as real ones, so
 	// response times don't reveal which addresses have accounts.
 	decoyHash func() (string, error)
 }
 
 // NewService returns a Service backed by store.
-func NewService(store *Store) *Service {
+func NewService(store *Store, keyring *secrets.Keyring) *Service {
 	h := newHasher()
 	return &Service{
-		store:  store,
-		hasher: h,
+		store:   store,
+		hasher:  h,
+		keyring: keyring,
+		clock:   time.Now,
 		decoyHash: sync.OnceValues(func() (string, error) {
 			return h.hash(context.Background(), rand.Text())
 		}),
@@ -232,7 +242,7 @@ func (s *Service) signIn(ctx context.Context, userID uuid.UUID, method string, c
 	var issued Issued
 	err := s.store.InTx(ctx, func(tx *Store) error {
 		var err error
-		issued, err = signInTx(ctx, tx, userID, method, c)
+		issued, err = s.startSignIn(ctx, tx, userID, method, c)
 		return err
 	})
 	if err != nil {
@@ -389,7 +399,7 @@ func (s *Service) SignInWithGoogle(ctx context.Context, id GoogleIdentity, c Cli
 	err := s.store.InTx(ctx, func(tx *Store) error {
 		userID, err := tx.GoogleIdentityOwner(ctx, id.Subject)
 		if err == nil {
-			issued, err = signInTx(ctx, tx, userID, "google", c)
+			issued, err = s.startSignIn(ctx, tx, userID, "google", c)
 			return err
 		}
 		if !errors.Is(err, errIdentityNotFound) {

@@ -122,6 +122,11 @@ type PendingRemoval struct {
 	CreatedAt    time.Time
 }
 
+type RecoveryCode struct {
+	UserID   uuid.UUID
+	CodeHash []byte
+}
+
 type Session struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -154,6 +159,15 @@ type StorageConnection struct {
 	UsedBytes        pgtype.Int8
 	FoldersSyncedAt  *time.Time
 	Draining         bool
+}
+
+type TwoFactor struct {
+	UserID           uuid.UUID
+	KeyID            string
+	SecretCiphertext []byte
+	ConfirmedAt      *time.Time
+	LastStep         int64
+	CreatedAt        time.Time
 }
 
 type UploadRouting struct {

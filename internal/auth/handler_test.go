@@ -201,6 +201,11 @@ func TestHandlers(t *testing.T) {
 		{"linking google", testGoogleLink},
 		{"linking needs a session at the callback", testGoogleLinkNeedsSession},
 		{"link failures return to the account page", testGoogleLinkFailure},
+		{"signing in with a code", testSignInWithCode},
+		{"a code needs a challenge", testCodeNeedsAChallenge},
+		{"code guesses are limited per account", testCodeGuessesAreLimited},
+		{"google sign-in asks for the code", testGoogleSignInAsksForCode},
+		{"the admin can reset two-factor sign-in", testAdminResetsTwoFactor},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,7 +220,7 @@ func TestHandlers(t *testing.T) {
 func newServer(t *testing.T, pool *pgxpool.Pool, google GoogleClient) *server {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := NewService(NewStore(pool))
+	service := NewService(NewStore(pool), testKeyring(t))
 	s := &server{t: t, pool: pool, service: service}
 	if fake, ok := google.(*fakeGoogle); ok {
 		s.google = fake

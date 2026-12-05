@@ -93,7 +93,7 @@ func allRoutes(t *testing.T, h http.Handler) []route {
 
 func isPublic(path string) bool {
 	switch path {
-	case "/health", "/api/v1/auth/config", "/api/v1/auth/register", "/api/v1/auth/login",
+	case "/health", "/api/v1/auth/config", "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/login/code",
 		"/api/v1/auth/google/start", "/api/v1/auth/google/callback":
 		return true
 	}

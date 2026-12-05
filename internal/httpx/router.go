@@ -17,6 +17,10 @@ type AuthHandlers interface {
 	GetAuthConfig(w http.ResponseWriter, r *http.Request)
 	Register(w http.ResponseWriter, r *http.Request)
 	Login(w http.ResponseWriter, r *http.Request)
+	CompleteSignIn(w http.ResponseWriter, r *http.Request)
+	StartTwoFactor(w http.ResponseWriter, r *http.Request)
+	EnableTwoFactor(w http.ResponseWriter, r *http.Request)
+	DisableTwoFactor(w http.ResponseWriter, r *http.Request)
 	Logout(w http.ResponseWriter, r *http.Request)
 	GetMe(w http.ResponseWriter, r *http.Request)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
@@ -32,6 +36,7 @@ type AuthHandlers interface {
 	CreateUser(w http.ResponseWriter, r *http.Request)
 	DeleteUser(w http.ResponseWriter, r *http.Request, id types.UUID)
 	ResetUserPassword(w http.ResponseWriter, r *http.Request, id types.UUID)
+	ResetUserTwoFactor(w http.ResponseWriter, r *http.Request, id types.UUID)
 }
 
 // FilesHandlers is the part of the API the files feature implements.

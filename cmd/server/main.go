@@ -22,6 +22,7 @@ import (
 	"github.com/swayam5342/tributary/internal/httpx"
 	"github.com/swayam5342/tributary/internal/jobs"
 	"github.com/swayam5342/tributary/internal/platform"
+	"github.com/swayam5342/tributary/internal/secrets"
 	"github.com/swayam5342/tributary/internal/storage"
 	"github.com/swayam5342/tributary/internal/version"
 )
@@ -55,7 +56,11 @@ func run() error {
 		return err
 	}
 
-	authService := auth.NewService(auth.NewStore(pool))
+	keyring, err := secrets.NewKeyring(cfg.EncryptionKeys, cfg.ActiveKeyID)
+	if err != nil {
+		return err
+	}
+	authService := auth.NewService(auth.NewStore(pool), keyring)
 
 	// Left nil when Google isn't configured, which turns its routes off.
 	var google auth.GoogleClient

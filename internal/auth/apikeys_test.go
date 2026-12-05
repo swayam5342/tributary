@@ -50,7 +50,7 @@ func TestAPIKeys(t *testing.T) {
 			if _, err := pool.Exec(ctx, `TRUNCATE users, settings, audit_events CASCADE`); err != nil {
 				t.Fatalf("reset database: %v", err)
 			}
-			tt.run(t, &fixture{ctx: ctx, pool: pool, service: NewService(NewStore(pool))})
+			tt.run(t, &fixture{ctx: ctx, pool: pool, service: NewService(NewStore(pool), testKeyring(t))})
 		})
 	}
 
@@ -227,7 +227,7 @@ func testKeyAudit(t *testing.T, f *fixture) {
 
 func testKeyHandlers(t *testing.T, pool *pgxpool.Pool) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := NewService(NewStore(pool))
+	service := NewService(NewStore(pool), testKeyring(t))
 	s := &server{t: t, pool: pool, service: service}
 	s.handler = httpx.NewRouter(httpx.Deps{
 		Logger:       logger,

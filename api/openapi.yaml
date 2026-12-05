@@ -87,6 +87,90 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+        "202":
+          description: >
+            The password is right, and the account has two-factor sign-in. A
+            short-lived challenge cookie was set instead of a session; send the
+            code to /api/v1/auth/login/code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorChallenge"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/login/code:
+    post:
+      operationId: completeSignIn
+      summary: Finish signing in with a code from the authenticator or a recovery code
+      description: >
+        Needs the challenge cookie from a password or Google sign-in, which lasts
+        five minutes. A recovery code works once.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TwoFactorCode"
+      responses:
+        "200":
+          description: Signed in; a session cookie was set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/two-factor/setup:
+    post:
+      operationId: startTwoFactor
+      summary: Make a new authenticator secret, to be confirmed with a code
+      description: Replaces a setup that wasn't finished. Nothing changes at sign-in until it's enabled.
+      tags: [auth]
+      responses:
+        "200":
+          description: The secret, and the same as an otpauth address for a QR code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorSetup"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/two-factor/enable:
+    post:
+      operationId: enableTwoFactor
+      summary: Turn two-factor sign-in on with a code, and sign out other devices
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TwoFactorCode"
+      responses:
+        "200":
+          description: It's on. The recovery codes are shown this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/two-factor/disable:
+    post:
+      operationId: disableTwoFactor
+      summary: Turn two-factor sign-in off
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DisableTwoFactor"
+      responses:
+        "204":
+          description: It's off, and the recovery codes are gone.
         default:
           $ref: "#/components/responses/Error"
   /api/v1/auth/logout:
@@ -880,6 +964,18 @@ paths:
           description: The account is gone.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{id}/two-factor:
+    delete:
+      operationId: resetUserTwoFactor
+      summary: Turn off someone's two-factor sign-in, when they've lost their authenticator
+      tags: [admin]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: It's off.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{id}/password:
     post:
       operationId: resetUserPassword
@@ -1477,7 +1573,7 @@ components:
           type: string
     User:
       type: object
-      required: [id, email, role, has_password, google_linked, must_change_password, created_at]
+      required: [id, email, role, has_password, google_linked, must_change_password, two_factor_enabled, created_at]
       properties:
         id:
           type: string
@@ -1497,9 +1593,51 @@ components:
           description: >
             The admin chose this password, so nothing else works until the
             user replaces it.
+        two_factor_enabled:
+          type: boolean
         created_at:
           type: string
           format: date-time
+    TwoFactorChallenge:
+      type: object
+      required: [two_factor_required]
+      properties:
+        two_factor_required:
+          type: boolean
+    TwoFactorCode:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: Six digits from the authenticator, or a recovery code.
+    TwoFactorSetup:
+      type: object
+      required: [secret, uri]
+      properties:
+        secret:
+          type: string
+          description: Base32, for typing into an authenticator by hand.
+        uri:
+          type: string
+          description: An otpauth address with the same secret, for a QR code.
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
+    DisableTwoFactor:
+      type: object
+      required: [code]
+      properties:
+        password:
+          type: string
+          description: Needed when the account has a password.
+        code:
+          type: string
     Session:
       type: object
       required: [id, current, user_agent, ip, created_at, last_seen_at, expires_at]
@@ -2022,7 +2160,7 @@ components:
     ManagedUser:
       type: object
       description: An account as the admin sees it. It says nothing about the person's files.
-      required: [id, email, role, has_password, google_linked, must_change_password, linked_accounts, created_at]
+      required: [id, email, role, has_password, google_linked, must_change_password, two_factor_enabled, linked_accounts, created_at]
       properties:
         id:
           type: string
@@ -2037,6 +2175,8 @@ components:
         google_linked:
           type: boolean
         must_change_password:
+          type: boolean
+        two_factor_enabled:
           type: boolean
         linked_accounts:
           type: integer
