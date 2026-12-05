@@ -33,14 +33,19 @@ export const authedRoute = createRoute({
 export const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-in",
-  validateSearch: (search): { error?: string } => ({ error: textParam(search.error) }),
+  // step=code is where Google sign-in lands when the account wants a code too.
+  validateSearch: (search): { error?: string; step?: string } => ({
+    error: textParam(search.error),
+    step: textParam(search.step),
+  }),
   beforeLoad: async ({ context }) => {
     if (await context.queryClient.fetchQuery(meQuery)) {
       throw redirect({ to: "/" });
     }
   },
   component: function SignInRoute() {
-    return <SignInPage redirectError={signInRoute.useSearch().error} />;
+    const { error, step } = signInRoute.useSearch();
+    return <SignInPage redirectError={error} askForCode={step === "code"} />;
   },
 });
 

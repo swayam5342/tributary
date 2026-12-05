@@ -29,7 +29,29 @@ export interface components {
       google_linked: boolean;
       /** The admin chose this password, so nothing else works until it's replaced. */
       must_change_password: boolean;
+      two_factor_enabled: boolean;
       created_at: string;
+    };
+    TwoFactorChallenge: {
+      two_factor_required: boolean;
+    };
+    TwoFactorCode: {
+      /** Six digits from the authenticator, or a recovery code. */
+      code: string;
+    };
+    TwoFactorSetup: {
+      /** Base32, for typing into an authenticator by hand. */
+      secret: string;
+      /** An otpauth address with the same secret, for a QR code. */
+      uri: string;
+    };
+    RecoveryCodes: {
+      codes: string[];
+    };
+    DisableTwoFactor: {
+      /** Needed when the account has a password. */
+      password?: string;
+      code: string;
     };
     Session: {
       id: string;
@@ -194,6 +216,7 @@ export interface components {
       has_password: boolean;
       google_linked: boolean;
       must_change_password: boolean;
+      two_factor_enabled: boolean;
       /** How many storage accounts this person has linked. */
       linked_accounts: number;
       created_at: string;
@@ -468,7 +491,22 @@ export interface paths {
     post: JsonOperation<Schemas["Credentials"], { 201: JsonBody<Schemas["User"]> }>;
   };
   "/api/v1/auth/login": {
-    post: JsonOperation<Schemas["Credentials"], { 200: JsonBody<Schemas["User"]> }>;
+    post: JsonOperation<
+      Schemas["Credentials"],
+      { 200: JsonBody<Schemas["User"]>; 202: JsonBody<Schemas["TwoFactorChallenge"]> }
+    >;
+  };
+  "/api/v1/auth/login/code": {
+    post: JsonOperation<Schemas["TwoFactorCode"], { 200: JsonBody<Schemas["User"]> }>;
+  };
+  "/api/v1/auth/two-factor/setup": {
+    post: Operation<{ 200: JsonBody<Schemas["TwoFactorSetup"]> }>;
+  };
+  "/api/v1/auth/two-factor/enable": {
+    post: JsonOperation<Schemas["TwoFactorCode"], { 200: JsonBody<Schemas["RecoveryCodes"]> }>;
+  };
+  "/api/v1/auth/two-factor/disable": {
+    post: JsonOperation<Schemas["DisableTwoFactor"], { 204: NoContent }>;
   };
   "/api/v1/auth/logout": {
     post: Operation<{ 204: NoContent }>;
@@ -746,6 +784,9 @@ export interface paths {
     post: JsonOperation<Schemas["Credentials"], { 201: JsonBody<Schemas["ManagedUser"]> }>;
   };
   "/api/v1/admin/users/{id}": {
+    delete: PathOperation;
+  };
+  "/api/v1/admin/users/{id}/two-factor": {
     delete: PathOperation;
   };
   "/api/v1/admin/users/{id}/password": {
