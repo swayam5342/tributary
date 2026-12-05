@@ -60,11 +60,40 @@
     uploads: [],
     shares: [],
     keys: [],
+    settings: {
+      max_upload_bytes: 10 * GB, google_links_enabled: true, file_checks_enabled: true,
+      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
+    },
+    jobs: Object.fromEntries(
+      ["file_sync", "file_transfers", "share_expiry", "file_check", "quota_sync", "session_cleanup", "upload_cleanup"]
+        .map((name, i) => [name, new Date(Date.now() - (i + 1) * 4 * 60000).toISOString()]),
+    ),
   };
+  // You're the admin, so every page can be seen.
   const user = {
-    id: "demo-user", email: "you@example.com", role: "user", has_password: true, google_linked: false,
+    id: "demo-user", email: "you@example.com", role: "admin", has_password: true, google_linked: false,
     must_change_password: false, two_factor_enabled: false, created_at: earlier(90),
   };
+
+  const people = [
+    { ...user, linked_accounts: accounts.length },
+    { id: "demo-sam", email: "sam@example.com", role: "user", has_password: true, google_linked: true, must_change_password: false, two_factor_enabled: true, linked_accounts: 2, created_at: earlier(60) },
+    { id: "demo-riya", email: "riya@example.com", role: "user", has_password: true, google_linked: false, must_change_password: true, two_factor_enabled: false, linked_accounts: 0, created_at: earlier(2) },
+  ];
+  // Addresses from the range kept for documentation, so none of them is anyone's.
+  const events = [
+    ["auth.login", "you@example.com", "203.0.113.7", {}, 0.02],
+    ["settings.updated", "you@example.com", "203.0.113.7", { split_files_enabled: true }, 0.4],
+    ["file.shared", "you@example.com", "203.0.113.7", { name: "Rennell, An Actual Survey.jpg", role: "reader" }, 1],
+    ["user.created", "you@example.com", "203.0.113.7", { email: "riya@example.com" }, 2],
+    ["auth.login", "sam@example.com", "198.51.100.24", {}, 3],
+    ["storage.files_transferred", "you@example.com", "203.0.113.7", { files: 4, size_bytes: 1.2 * GB }, 5],
+    ["api_key.created", "sam@example.com", "198.51.100.24", { name: "Nightly backup" }, 8],
+    ["auth.login_failed", null, "192.0.2.51", { email: "admin@example.com" }, 9],
+    ["file.deleted", "you@example.com", "203.0.113.7", { name: "Old draft.docx" }, 12],
+    ["storage.connected", "you@example.com", "203.0.113.7", { account: "little.creek@example.com" }, 30],
+    ["user.registered", "you@example.com", "203.0.113.7", {}, 90],
+  ].map(([action, actor_email, ip, metadata, days], i) => ({ id: 100 - i, action, actor_email, ip, metadata, created_at: earlier(days) }));
 
   const refused = (message) => ({ status: 400, body: { error: { code: "demo", message, request_id: "demo" } } });
   const missing = () => ({ status: 404, body: { error: { code: "not_found", message: "Not found.", request_id: "demo" } } });
@@ -315,7 +344,7 @@
       return ok(share);
     }],
     ["DELETE", /^\/api\/v1\/files\/([^/]+)\/share$/, ([, id]) => { state.shares = state.shares.filter((s) => s.file_id !== id); return done(); }],
-    ["GET", /^\/api\/v1\/shares$/, () => ok({ enabled: true, shares: state.shares })],
+    ["GET", /^\/api\/v1\/shares$/, () => ok({ enabled: state.settings.google_links_enabled, shares: state.shares })],
 
     ["POST", /^\/api\/v1\/folders$/, (_, body) => {
       const made = folder(newId(), body.name, body.parent_id ?? null, 0);
@@ -396,7 +425,7 @@
       for (const f of files) if (inside(f.folder_id)) copyNow(f, body.keep_copy || contents(f.folder_id).keeps_copies || f.keep_copy);
       return ok(found);
     }],
-    ["GET", /^\/api\/v1\/file-checks$/, () => ok({ enabled: true, every_hours: 6, limit_bytes: 200 * MB, checkable_files: files.length, checked_files: files.length, problems: [] })],
+    ["GET", /^\/api\/v1\/file-checks$/, () => ok({ enabled: state.settings.file_checks_enabled, every_hours: state.settings.file_check_every_hours, limit_bytes: state.settings.file_check_limit_mb * MB, checkable_files: files.length, checked_files: files.length, problems: [] })],
     ["GET", /^\/api\/v1\/uploads$/, () => ok([])],
     ["POST", /^\/api\/v1\/uploads$/, (_, body) => {
       const chosen = choose(body.connection_id, body.size, body.busy_connection_ids);
@@ -413,6 +442,38 @@
       return upload ? ok(upload) : missing();
     }],
     ["DELETE", /^\/api\/v1\/uploads\/([^/]+)$/, ([, id]) => { state.uploads = state.uploads.filter((u) => u.id !== id); return done(); }],
+
+    ["GET", /^\/health$/, () => ok({ status: "ok" })],
+    ["GET", /^\/api\/v1\/admin\/settings$/, () => ok(state.settings)],
+    ["PATCH", /^\/api\/v1\/admin\/settings$/, (_, body) => { Object.assign(state.settings, body); return ok(state.settings); }],
+    ["GET", /^\/api\/v1\/admin\/status$/, () => ok({
+      version: "demo",
+      jobs: Object.entries(state.jobs).map(([name, finished_at]) => ({ name, finished_at, succeeded: true })),
+      accounts: people.reduce((sum, p) => sum + p.linked_accounts, 0),
+      used_bytes: accounts.reduce((sum, a) => sum + used(a), 0) + 61 * GB,
+      unreachable_accounts: [],
+    })],
+    ["POST", /^\/api\/v1\/admin\/jobs\/([^/]+)\/run$/, ([, name]) => { state.jobs[name] = now(); return { status: 202 }; }],
+    ["GET", /^\/api\/v1\/admin\/audit$/, (_, __, query) => {
+      const action = query.get("action");
+      return ok({ events: events.filter((e) => !action || e.action === action), next_before: null });
+    }],
+    ["GET", /^\/api\/v1\/admin\/users$/, () => ok(people)],
+    ["POST", /^\/api\/v1\/admin\/users$/, (_, body) => {
+      const person = {
+        id: newId(), email: body.email, role: "user", has_password: true, google_linked: false,
+        must_change_password: true, two_factor_enabled: false, linked_accounts: 0, created_at: now(),
+      };
+      people.push(person);
+      return ok(person, 201);
+    }],
+    ["DELETE", /^\/api\/v1\/admin\/users\/([^/]+)$/, ([, id]) => {
+      if (id === user.id) return refused("You can't delete your own account.");
+      people.splice(people.findIndex((p) => p.id === id), 1);
+      return done();
+    }],
+    ["DELETE", /^\/api\/v1\/admin\/users\/([^/]+)\/two-factor$/, ([, id]) => { people.find((p) => p.id === id).two_factor_enabled = false; return done(); }],
+    ["POST", /^\/api\/v1\/admin\/users\/([^/]+)\/password$/, ([, id]) => { people.find((p) => p.id === id).must_change_password = true; return done(); }],
   ];
 
   function answer(method, path, query, body) {
@@ -427,13 +488,13 @@
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url, location.href);
     // A file's bytes come from the site, because this only answers in JSON.
-    if (url.origin !== location.origin || !url.pathname.startsWith("/api/") || url.pathname.endsWith("/content")) {
+    if (url.origin !== location.origin || !(url.pathname.startsWith("/api/") || url.pathname === "/health") || url.pathname.endsWith("/content")) {
       return realFetch(input, init);
     }
     const text = await request.clone().text();
     const result = answer(request.method, url.pathname, url.searchParams, text ? JSON.parse(text) : undefined);
-    if (result.status === 204) {
-      return new Response(null, { status: 204 });
+    if (result.body === undefined) {
+      return new Response(null, { status: result.status, headers: { "Content-Length": "0" } });
     }
     return new Response(JSON.stringify(result.body), { status: result.status, headers: { "Content-Type": "application/json" } });
   };
