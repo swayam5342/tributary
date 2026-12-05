@@ -28,6 +28,7 @@ const GROUPS: DocGroup[] = [
     items: [
       ["encrypt", "Encrypted folders"],
       ["copies", "Second copies"],
+      ["split", "Splitting large files"],
       ["checks", "File checks"],
       ["admin", "Admin commands"],
       ["update", "Update and back up"],
@@ -150,6 +151,19 @@ export default function SelfHost() {
       <p>
         If the first account fails or loses the file, it's read from the copy, and removing an account keeps every file that has one. If the
         database is ever lost, a sync brings copies back as ordinary files, which the Duplicates page finds.
+      </p>
+    </section>
+
+    <section>
+      <h2 id="split">Splitting large files</h2>
+      <p>
+        Free space adds up across accounts, but a file has to fit in one of them. Turn on <strong>splitting</strong> in Server settings, and a
+        file too big for any one account is stored in parts across several instead. Files that fit in one account are never split.
+      </p>
+      <p>
+        A split file needs every account it's in, and has no thumbnail, Google link or second copy. Removing an account it has a part in
+        removes it from Tributary, though its other parts stay in Drive. If the database is ever lost, a sync puts it back together once it
+        has seen every part.
       </p>
     </section>
 

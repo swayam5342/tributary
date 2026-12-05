@@ -76,7 +76,7 @@ const ERRORS = [
   ["400", "invalid_name", "The name is empty or isn't allowed."],
   ["400", "invalid_upload", "An upload needs ?name= in its address."],
   ["409", "no_storage", "No Google account is linked yet."],
-  ["507", "storage_full", "No linked account has room. A file has to fit in one account."],
+  ["507", "storage_full", "No linked account has room. A file has to fit in one account, unless the admin has turned on splitting."],
   ["413", "file_too_large", "The file is over the limit the admin set."],
   ["409", "offset_mismatch", "A piece didn't start where the upload is. Ask for the upload and carry on from received."],
   ["410", "upload_expired", "The upload sat idle for too long. Start it again."],
