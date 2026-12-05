@@ -125,9 +125,6 @@ func (s *Store) UpdateConnectionForOwner(ctx context.Context, r record) (record,
 	return toRecord(row), nil
 }
 
-// KeepFilesFromCopies runs just before an account is removed. Files in it that have a
-// copy elsewhere become that copy, so they stay, and copies kept in it are forgotten.
-// It returns how many files were kept.
 // DeleteSplitFilesOnConnection removes the split files with a part in an account, which
 // can't be read without it, and says how many there were.
 func (s *Store) DeleteSplitFilesOnConnection(ctx context.Context, userID, id uuid.UUID) (int64, error) {
@@ -138,6 +135,9 @@ func (s *Store) DeleteSplitFilesOnConnection(ctx context.Context, userID, id uui
 	return lost, nil
 }
 
+// KeepFilesFromCopies runs just before an account is removed. Files in it that have a
+// copy elsewhere become that copy, so they stay, and so do parts of split files, and
+// copies kept in it are forgotten. It returns how many files were kept.
 func (s *Store) KeepFilesFromCopies(ctx context.Context, userID, id uuid.UUID) (int64, error) {
 	err := s.queries.DeleteSharesOfPromotedFilesForOwner(ctx, dbgen.DeleteSharesOfPromotedFilesForOwnerParams{UserID: userID, ConnectionID: id})
 	if err != nil {
@@ -147,11 +147,18 @@ func (s *Store) KeepFilesFromCopies(ctx context.Context, userID, id uuid.UUID) (
 	if err != nil {
 		return 0, fmt.Errorf("keep files from copies: %w", err)
 	}
-	err = s.queries.ClearCopiesOnConnectionForOwner(ctx, dbgen.ClearCopiesOnConnectionForOwnerParams{UserID: userID, CopyConnectionID: uuid.NullUUID{UUID: id, Valid: true}})
+	keptSplit, err := s.queries.PromotePartCopiesFromConnectionForOwner(ctx, dbgen.PromotePartCopiesFromConnectionForOwnerParams{UserID: userID, ConnectionID: id})
 	if err != nil {
+		return 0, fmt.Errorf("keep parts from copies: %w", err)
+	}
+	held := uuid.NullUUID{UUID: id, Valid: true}
+	if err := s.queries.ClearCopiesOnConnectionForOwner(ctx, dbgen.ClearCopiesOnConnectionForOwnerParams{UserID: userID, CopyConnectionID: held}); err != nil {
 		return 0, fmt.Errorf("forget copies: %w", err)
 	}
-	return kept, nil
+	if err := s.queries.ClearPartCopiesOnConnectionForOwner(ctx, dbgen.ClearPartCopiesOnConnectionForOwnerParams{UserID: userID, CopyConnectionID: held}); err != nil {
+		return 0, fmt.Errorf("forget part copies: %w", err)
+	}
+	return kept + keptSplit, nil
 }
 
 // DeleteConnectionForOwner removes one of a user's connections.

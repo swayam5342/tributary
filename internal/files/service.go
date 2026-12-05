@@ -59,12 +59,14 @@ type File struct {
 	KeepCopy bool
 	// CopyConnectionID is the account with the file's second copy, if it has one.
 	CopyConnectionID *uuid.UUID
-	// Parts is how many accounts a split file is spread over, or 0 if it's stored whole.
+	// Parts is how many parts a split file is in, or 0 if it's stored whole.
 	// ConnectionID is then where its first part is.
-	Parts     int
-	TrashedAt *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Parts int
+	// CopiedParts is how many of a split file's parts have a second copy.
+	CopiedParts int
+	TrashedAt   *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // Folder is a folder as its owner sees it.
@@ -553,6 +555,9 @@ func (s *Service) destroy(ctx context.Context, userID uuid.UUID, record fileReco
 	return s.store.InTx(ctx, func(tx *Store) error {
 		// Its second copy goes too, noted first so it's never left behind unrecorded.
 		if err := tx.releaseFileCopy(ctx, userID, record.ID, nil); err != nil {
+			return err
+		}
+		if err := tx.releasePartCopies(ctx, userID, record.ID, nil, nil); err != nil {
 			return err
 		}
 		if err := tx.DeleteFileForOwner(ctx, userID, record.ID); err != nil {

@@ -33,6 +33,9 @@ type filePart struct {
 	Offset       int64
 	Size         int64
 	checksum     string
+	// copyConnectionID and copyObjectID are the part's second copy, if it has one.
+	copyConnectionID uuid.NullUUID
+	copyObjectID     string
 }
 
 // partInfo is what a part's tag says.
@@ -170,12 +173,23 @@ func (r *partsReader) next() error {
 	}
 	span := r.pending[0]
 	r.pending = r.pending[1:]
-	stored, err := r.open(r.ctx, r.userID, span.part.ConnectionID)
-	if err != nil {
-		return err
+	var err error
+	r.current, err = r.get(span.part.ConnectionID, span.part.objectID, span.rng)
+	// A part whose account fails or has lost it is read from its copy, as a whole file is.
+	if err != nil && span.part.copyConnectionID.Valid && span.part.copyObjectID != "" {
+		if copied, copyErr := r.get(span.part.copyConnectionID.UUID, span.part.copyObjectID, span.rng); copyErr == nil {
+			r.current, err = copied, nil
+		}
 	}
-	r.current, err = stored.Get(r.ctx, span.part.objectID, &span.rng)
 	return err
+}
+
+func (r *partsReader) get(connectionID uuid.UUID, objectID string, rng provider.ByteRange) (io.ReadCloser, error) {
+	stored, err := r.open(r.ctx, r.userID, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	return stored.Get(r.ctx, objectID, &rng)
 }
 
 func (r *partsReader) Read(p []byte) (int, error) {
@@ -255,6 +269,65 @@ func (s *Service) movePart(ctx context.Context, t transferRecord) error {
 		return errors.Join(err, discard(ctx, to, copied.ID))
 	}
 	err = s.store.FinishPartTransfer(ctx, t, part.objectID, copied.ID)
+	if errors.Is(err, errTransferGone) {
+		return errors.Join(err, discard(ctx, to, copied.ID))
+	}
+	return err
+}
+
+// makePartCopy copies one part of a split file to an account other than the part's own,
+// and proves it, as a copy of a whole file is made. The copy carries the part's own tag
+// as well as the copy's, so after a lost database it can stand in for a part that's gone.
+func (s *Service) makePartCopy(ctx context.Context, t transferRecord) error {
+	record, err := s.store.FileForOwner(ctx, t.UserID, t.FileID)
+	if errors.Is(err, ErrFileNotFound) {
+		return errTransferGone
+	}
+	if err != nil {
+		return err
+	}
+	parts, err := s.store.FilePartsForOwner(ctx, t.UserID, t.FileID)
+	if err != nil {
+		return err
+	}
+	if t.Part >= len(parts) || parts[t.Part].ConnectionID != t.SourceConnectionID {
+		return errTransferGone
+	}
+	part, last := parts[t.Part], parts[len(parts)-1]
+	from, err := s.providers.Provider(ctx, t.UserID, t.SourceConnectionID)
+	if err != nil {
+		return failed(failureSource, err)
+	}
+	to, err := s.providers.Provider(ctx, t.UserID, t.TargetConnectionID)
+	if err != nil {
+		return failed(failureTarget, err)
+	}
+	source, err := from.Describe(ctx, part.objectID)
+	if errors.Is(err, provider.ErrObjectNotFound) {
+		return failed(failureSourceMissing, err)
+	}
+	if err != nil {
+		return failed(failureSource, err)
+	}
+	parent, err := s.driveFolder(ctx, t.UserID, t.TargetConnectionID, to, record.FolderID)
+	if err != nil {
+		return failed(failureTarget, err)
+	}
+	tags := partTags(record.splitID, part.Index, len(parts), part.Offset, last.Offset+last.Size)
+	tags[copyTag] = part.objectID
+	copied, err := s.copyObject(ctx, t, from, to, source, provider.Resumable{
+		Name:        partName(record.Name, part.Index, len(parts)),
+		ContentType: storedType(record),
+		Parent:      parent,
+		Properties:  tags,
+	})
+	if err != nil {
+		return err
+	}
+	if err := checkCopy(ctx, to, source, copied); err != nil {
+		return errors.Join(err, discard(ctx, to, copied.ID))
+	}
+	err = s.store.FinishPartCopy(ctx, t, part.objectID, copied.ID)
 	if errors.Is(err, errTransferGone) {
 		return errors.Join(err, discard(ctx, to, copied.ID))
 	}
@@ -368,7 +441,12 @@ func (r *syncRun) removeGoneParts(ctx context.Context, result *SyncResult) error
 		if exists {
 			continue
 		}
+		promoted := false
 		err = r.s.store.InTx(ctx, func(tx *Store) error {
+			// A part with a copy carries on from it, as a whole file does.
+			if promoted, err = tx.PromotePartCopy(ctx, r.userID, part.fileID, r.connectionID, objectID); err != nil || promoted {
+				return err
+			}
 			if err := tx.DeleteFileForPart(ctx, r.userID, part.fileID, r.connectionID, objectID); err != nil {
 				return err
 			}
@@ -383,7 +461,9 @@ func (r *syncRun) removeGoneParts(ctx context.Context, result *SyncResult) error
 		if err != nil {
 			return err
 		}
-		result.Removed++
+		if !promoted {
+			result.Removed++
+		}
 	}
 	return nil
 }

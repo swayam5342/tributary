@@ -29,6 +29,22 @@ func (q *Queries) ClearCopiesOnConnectionForOwner(ctx context.Context, arg Clear
 	return err
 }
 
+const clearPartCopiesOnConnectionForOwner = `-- name: ClearPartCopiesOnConnectionForOwner :exec
+UPDATE file_parts
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2
+`
+
+type ClearPartCopiesOnConnectionForOwnerParams struct {
+	UserID           uuid.UUID
+	CopyConnectionID uuid.NullUUID
+}
+
+func (q *Queries) ClearPartCopiesOnConnectionForOwner(ctx context.Context, arg ClearPartCopiesOnConnectionForOwnerParams) error {
+	_, err := q.db.Exec(ctx, clearPartCopiesOnConnectionForOwner, arg.UserID, arg.CopyConnectionID)
+	return err
+}
+
 const createConnection = `-- name: CreateConnection :one
 INSERT INTO storage_connections (id, user_id, provider, name, settings, secret_key_id, secret_ciphertext)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -125,8 +141,9 @@ type DeleteSplitFilesOnConnectionForOwnerParams struct {
 }
 
 // A split file can't be read with a part gone, so removing an account that holds one of
-// its parts removes it. Its other parts stay in their accounts, as a removed account's
-// files stay in it, so linking the account again brings the file back.
+// its parts, with no copy elsewhere, removes it. Its other parts and their copies stay in
+// their accounts, as a removed account's files stay in it, so linking the account again
+// brings the file back with them.
 func (q *Queries) DeleteSplitFilesOnConnectionForOwner(ctx context.Context, arg DeleteSplitFilesOnConnectionForOwnerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSplitFilesOnConnectionForOwner, arg.UserID, arg.ConnectionID)
 	if err != nil {
@@ -377,6 +394,40 @@ func (q *Queries) PromoteCopiesFromConnectionForOwner(ctx context.Context, arg P
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const promotePartCopiesFromConnectionForOwner = `-- name: PromotePartCopiesFromConnectionForOwner :one
+WITH promoted AS (
+    UPDATE file_parts p
+    SET connection_id = p.copy_connection_id,
+        object_id = p.copy_object_id,
+        copy_connection_id = NULL,
+        copy_object_id = NULL
+    WHERE p.user_id = $1 AND p.connection_id = $2
+      AND p.copy_connection_id IS NOT NULL AND p.copy_object_id IS NOT NULL
+      AND p.copy_connection_id <> $2
+    RETURNING p.file_id, p.part_index, p.connection_id, p.object_id
+),
+whole AS (
+    UPDATE files f
+    SET connection_id = promoted.connection_id, object_id = promoted.object_id
+    FROM promoted
+    WHERE f.id = promoted.file_id AND promoted.part_index = 0
+)
+SELECT count(DISTINCT file_id) FROM promoted
+`
+
+type PromotePartCopiesFromConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// The same for the parts of split files.
+func (q *Queries) PromotePartCopiesFromConnectionForOwner(ctx context.Context, arg PromotePartCopiesFromConnectionForOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, promotePartCopiesFromConnectionForOwner, arg.UserID, arg.ConnectionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const recordConnectionCheck = `-- name: RecordConnectionCheck :exec

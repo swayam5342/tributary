@@ -27,10 +27,6 @@ func (s *Service) SetFileKeepCopy(ctx context.Context, userID, id uuid.UUID, kee
 	if record.External && keep {
 		return File{}, ErrExternalFile
 	}
-	// shortcut: split files can't keep copies yet; copying them part by part comes next.
-	if record.Parts > 0 && keep {
-		return File{}, ErrSplitFile
-	}
 	return s.store.SetFileKeepCopyForOwner(ctx, userID, id, keep)
 }
 

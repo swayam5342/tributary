@@ -32,6 +32,8 @@ const strayCopyWait = 24 * time.Hour
 type heldCopy struct {
 	fileID uuid.UUID
 	of     string
+	// part is the part it copies, or -1 for a file stored whole.
+	part int
 }
 
 // strayCopy is a tagged copy a sync found with no record.
@@ -41,13 +43,11 @@ type strayCopy struct {
 	folder   *uuid.UUID
 }
 
-// settleCopies puts copies back with their files, wherever those were found, and lets
-// a copy that has waited long enough with no file anywhere become the file.
+// settleCopies saves the copies this account holds with no record, which go back with
+// their files once those are found, and lets one that has waited long enough with no
+// file anywhere become the file. A copy of a part becomes that part, among the strays.
 func (r *syncRun) settleCopies(ctx context.Context, result *SyncResult) error {
 	if err := r.s.store.ReplaceStrayCopies(ctx, r.userID, r.connectionID, r.strayCopies); err != nil {
-		return err
-	}
-	if err := r.s.store.AttachStrayCopies(ctx, r.userID); err != nil {
 		return err
 	}
 	waited, err := r.s.store.WaitedStrayCopies(ctx, r.userID, r.connectionID, time.Now().Add(-strayCopyWait))
@@ -61,6 +61,11 @@ func (r *syncRun) settleCopies(ctx context.Context, result *SyncResult) error {
 		gone, err := r.s.goneEverywhere(ctx, r.userID, stray.original)
 		if err != nil || !gone {
 			// An account that doesn't answer may hold the file, so it waits for the next sync.
+			continue
+		}
+		// It stays a stray copy until its file is back, or it would wait a day again.
+		if info, ok := parsePartTag(stray.object.Properties); ok {
+			r.strays = append(r.strays, strayPart{connectionID: r.connectionID, objectID: stray.object.ID, info: info, size: stray.object.Size, name: stray.object.Name, contentType: stray.object.ContentType, checksum: stray.object.Checksum, folderID: stray.folder})
 			continue
 		}
 		added, err := r.importFile(ctx, stray.object, stray.folder)
@@ -114,6 +119,12 @@ func (r *syncRun) fixTags(ctx context.Context, known map[string]fileRecord) {
 			_ = r.stored.Tag(ctx, objectID, addedTag, "1")
 		}
 		if object.Properties[copyTag] != "" {
+			_ = r.stored.Tag(ctx, objectID, copyTag, "")
+		}
+	}
+	// A part that carries on from its copy stops saying it's one.
+	for objectID := range r.parts {
+		if object, ok := r.found.files[objectID]; ok && object.Properties[copyTag] != "" {
 			_ = r.stored.Tag(ctx, objectID, copyTag, "")
 		}
 	}

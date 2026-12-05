@@ -301,6 +301,11 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 			result.Added++
 		}
 	}
+	// Copies are settled around the parts: one that stands in for a gone part has to be
+	// among them, and one that copies a part can only go back once its file is.
+	if err := r.settleCopies(ctx, result); err != nil {
+		return err
+	}
 	if err := r.s.store.ReplaceStrayParts(ctx, r.userID, r.connectionID, r.strays); err != nil {
 		return err
 	}
@@ -309,7 +314,7 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 	if err != nil {
 		return err
 	}
-	return r.settleCopies(ctx, result)
+	return r.s.store.AttachStrayCopies(ctx, r.userID)
 }
 
 // importFile adds a file found in the account. An encrypted one says what it really is in
@@ -378,7 +383,7 @@ func (r *syncRun) removeGoneCopies(ctx context.Context) error {
 		if exists {
 			continue
 		}
-		if err := r.s.store.ForgetFileCopy(ctx, r.userID, held.fileID, r.connectionID, objectID); err != nil {
+		if err := r.s.store.ForgetFileCopy(ctx, r.userID, held, r.connectionID, objectID); err != nil {
 			return err
 		}
 	}
@@ -392,6 +397,12 @@ func (s *Service) forgetGoneFile(ctx context.Context, userID, connectionID uuid.
 	return s.store.InTx(ctx, func(tx *Store) error {
 		if promoted, err := tx.PromoteFileCopy(ctx, userID, record.ID, connectionID, objectID); err != nil || promoted {
 			return err
+		}
+		// A split file's own object is its first part, which may have a copy of its own.
+		if record.Parts > 0 {
+			if promoted, err := tx.PromotePartCopy(ctx, userID, record.ID, connectionID, objectID); err != nil || promoted {
+				return err
+			}
 		}
 		// By its object, because a file that moved during this sync left this one behind.
 		if err := tx.DeleteFileForObject(ctx, userID, record.ID, connectionID, objectID); err != nil {

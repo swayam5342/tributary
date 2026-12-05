@@ -36,23 +36,44 @@ func (q *Queries) AddStrayCopy(ctx context.Context, arg AddStrayCopyParams) erro
 }
 
 const attachStrayCopiesForOwner = `-- name: AttachStrayCopiesForOwner :many
-WITH attached AS (
+WITH strays AS (
+    SELECT s.connection_id, s.object_id, s.original_object_id
+    FROM stray_copies s
+    WHERE s.user_id = $1
+      AND NOT EXISTS (SELECT 1 FROM files x WHERE x.connection_id = s.connection_id AND x.object_id = s.object_id)
+      AND NOT EXISTS (SELECT 1 FROM file_parts x WHERE x.connection_id = s.connection_id AND x.object_id = s.object_id)
+),
+whole AS (
     UPDATE files f
     SET copy_connection_id = s.connection_id, copy_object_id = s.object_id, keep_copy = true
-    FROM stray_copies s
-    WHERE s.user_id = $1 AND f.user_id = $1
+    FROM strays s
+    WHERE f.user_id = $1
       AND f.object_id = s.original_object_id AND f.connection_id <> s.connection_id
       AND f.copy_object_id IS NULL AND f.parts = 0
     RETURNING s.connection_id, s.object_id
+),
+parted AS (
+    UPDATE file_parts p
+    SET copy_connection_id = s.connection_id, copy_object_id = s.object_id
+    FROM strays s
+    WHERE p.user_id = $1
+      AND p.object_id = s.original_object_id AND p.connection_id <> s.connection_id
+      AND p.copy_object_id IS NULL
+    RETURNING p.file_id, s.connection_id, s.object_id
+),
+asked AS (
+    UPDATE files f SET keep_copy = true
+    WHERE f.id IN (SELECT file_id FROM parted)
 )
 DELETE FROM stray_copies s
-USING attached a
+USING (SELECT connection_id, object_id FROM whole UNION ALL SELECT connection_id, object_id FROM parted) a
 WHERE s.connection_id = a.connection_id AND s.object_id = a.object_id
 RETURNING s.object_id
 `
 
 // A copy goes back with its file, in whichever account the file was found. Its tag says
-// someone asked for it, so the file asks again. A file that already has a copy keeps it.
+// someone asked for it, so the file asks again. A file that already has a copy keeps it,
+// and a copy that has since become a file or part itself is left alone.
 func (q *Queries) AttachStrayCopiesForOwner(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, attachStrayCopiesForOwner, userID)
 	if err != nil {

@@ -344,6 +344,8 @@ export interface components {
       copy_connection_id: string | null;
       /** How many parts it's split into, each in one account, or 0 if it's whole in connection_id. */
       parts: number;
+      /** How many of a split file's parts have a second copy. copy_connection_id is null for a split file. */
+      copied_parts: number;
       connection_id: string;
       folder_id: string | null;
       starred: boolean;

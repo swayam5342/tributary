@@ -277,6 +277,8 @@ func (s *Service) RunTransfers(ctx context.Context) (TransferRun, error) {
 func (s *Service) runTransfer(ctx context.Context, t transferRecord, run *TransferRun) error {
 	var err error
 	switch {
+	case t.Kind == storage.TransferCopy && t.Part >= 0:
+		err = s.makePartCopy(ctx, t)
 	case t.Kind == storage.TransferCopy:
 		err = s.makeCopy(ctx, t)
 	case t.Part >= 0:

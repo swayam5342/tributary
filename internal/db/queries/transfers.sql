@@ -114,5 +114,7 @@ SELECT EXISTS (
     WHERE (f.connection_id = sqlc.arg(connection_id)::uuid AND f.object_id = sqlc.arg(object_id)::text)
        OR (f.copy_connection_id = sqlc.arg(connection_id)::uuid AND f.copy_object_id = sqlc.arg(object_id)::text)
 ) OR EXISTS (
-    SELECT 1 FROM file_parts p WHERE p.connection_id = sqlc.arg(connection_id)::uuid AND p.object_id = sqlc.arg(object_id)::text
+    SELECT 1 FROM file_parts p
+    WHERE (p.connection_id = sqlc.arg(connection_id)::uuid AND p.object_id = sqlc.arg(object_id)::text)
+       OR (p.copy_connection_id = sqlc.arg(connection_id)::uuid AND p.copy_object_id = sqlc.arg(object_id)::text)
 );

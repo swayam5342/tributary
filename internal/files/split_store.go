@@ -24,6 +24,9 @@ func (s *Store) FilePartsForOwner(ctx context.Context, userID, fileID uuid.UUID)
 			Offset:       row.StartOffset,
 			Size:         row.Size,
 			checksum:     row.Checksum,
+
+			copyConnectionID: row.CopyConnectionID,
+			copyObjectID:     row.CopyObjectID.String,
 		})
 	}
 	return parts, nil

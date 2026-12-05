@@ -170,7 +170,8 @@ func (s *Store) FinishPartTransfer(ctx context.Context, t transferRecord, oldObj
 		if err != nil {
 			return fmt.Errorf("note old copy: %w", err)
 		}
-		return nil
+		// A copy of the part in the account it just moved to is no longer a second copy.
+		return tx.releasePartCopies(ctx, t.UserID, t.FileID, &t.Part, &t.TargetConnectionID)
 	})
 }
 

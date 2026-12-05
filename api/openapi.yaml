@@ -1896,13 +1896,19 @@ components:
           type: string
     File:
       type: object
-      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted, keep_copy, copy_connection_id, parts]
+      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted, keep_copy, copy_connection_id, parts, copied_parts]
       properties:
         parts:
           type: integer
           description: >
             How many parts the file is split into, each in one account, or 0 if it's
-            stored whole in connection_id. A split file has no thumbnail, Google link, second copy or move.
+            stored whole in connection_id. A split file has no thumbnail or Google link,
+            and can't be moved to another account.
+        copied_parts:
+          type: integer
+          description: >
+            How many of a split file's parts have a second copy, each in an account other
+            than its part's. copy_connection_id is always null for a split file.
         keep_copy:
           type: boolean
           description: This file's own setting. A folder above it can also ask for a copy.

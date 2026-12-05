@@ -611,6 +611,7 @@ func toAPIFile(f File) apigen.File {
 		Preview:          previewOf(f.ContentType, f.Name),
 		Encrypted:        f.Encrypted,
 		Parts:            f.Parts,
+		CopiedParts:      f.CopiedParts,
 		KeepCopy:         f.KeepCopy,
 		CopyConnectionId: f.CopyConnectionID,
 		ConnectionId:     f.ConnectionID,

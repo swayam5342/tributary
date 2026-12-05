@@ -22,9 +22,8 @@ SELECT count(*)
 FROM files f
 WHERE f.user_id = $1
   AND NOT f.external
-  AND f.parts = 0
   AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
-  AND f.copy_connection_id IS NULL
+  AND CASE WHEN f.parts = 0 THEN f.copy_connection_id IS NULL ELSE f.copied_parts < f.parts END
   AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
 `
 
@@ -62,25 +61,57 @@ func (q *Queries) ForgetFileCopyForOwner(ctx context.Context, arg ForgetFileCopy
 	return result.RowsAffected(), nil
 }
 
+const forgetPartCopyForOwner = `-- name: ForgetPartCopyForOwner :execrows
+UPDATE file_parts
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND file_id = $2 AND copy_connection_id = $3 AND copy_object_id = $4
+`
+
+type ForgetPartCopyForOwnerParams struct {
+	UserID           uuid.UUID
+	FileID           uuid.UUID
+	CopyConnectionID uuid.NullUUID
+	CopyObjectID     pgtype.Text
+}
+
+func (q *Queries) ForgetPartCopyForOwner(ctx context.Context, arg ForgetPartCopyForOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetPartCopyForOwner,
+		arg.UserID,
+		arg.FileID,
+		arg.CopyConnectionID,
+		arg.CopyObjectID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listCopiesForConnection = `-- name: ListCopiesForConnection :many
-SELECT id, object_id, copy_object_id::text AS copy_object_id
-FROM files
-WHERE user_id = $1 AND copy_connection_id = $2 AND copy_object_id IS NOT NULL
+SELECT f.id, f.object_id, f.copy_object_id::text AS copy_object_id, (-1)::integer AS part_index
+FROM files f
+WHERE f.user_id = $1::uuid AND f.copy_connection_id = $2::uuid AND f.copy_object_id IS NOT NULL
+UNION ALL
+SELECT p.file_id, p.object_id, p.copy_object_id::text, p.part_index
+FROM file_parts p
+WHERE p.user_id = $1::uuid AND p.copy_connection_id = $2::uuid AND p.copy_object_id IS NOT NULL
 `
 
 type ListCopiesForConnectionParams struct {
-	UserID           uuid.UUID
-	CopyConnectionID uuid.NullUUID
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
 }
 
 type ListCopiesForConnectionRow struct {
 	ID           uuid.UUID
 	ObjectID     string
 	CopyObjectID string
+	PartIndex    int32
 }
 
+// Parts' copies too, with part_index -1 for a file's own.
 func (q *Queries) ListCopiesForConnection(ctx context.Context, arg ListCopiesForConnectionParams) ([]ListCopiesForConnectionRow, error) {
-	rows, err := q.db.Query(ctx, listCopiesForConnection, arg.UserID, arg.CopyConnectionID)
+	rows, err := q.db.Query(ctx, listCopiesForConnection, arg.UserID, arg.ConnectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +119,12 @@ func (q *Queries) ListCopiesForConnection(ctx context.Context, arg ListCopiesFor
 	items := []ListCopiesForConnectionRow{}
 	for rows.Next() {
 		var i ListCopiesForConnectionRow
-		if err := rows.Scan(&i.ID, &i.ObjectID, &i.CopyObjectID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ObjectID,
+			&i.CopyObjectID,
+			&i.PartIndex,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -104,16 +140,28 @@ WITH RECURSIVE kept AS (
     SELECT id FROM folders WHERE keep_copy
     UNION
     SELECT c.id FROM folders c JOIN kept ON c.parent_id = kept.id
+),
+wanted AS (
+    SELECT f.id, f.user_id, f.connection_id, f.size, f.created_at, (-1)::integer AS part_index
+    FROM files f
+    LEFT JOIN storage_connections cc ON cc.id = f.copy_connection_id
+    WHERE NOT f.external
+      AND f.parts = 0
+      AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
+      AND (f.copy_connection_id IS NULL OR f.copy_connection_id = f.connection_id OR cc.draining)
+      AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
+    UNION ALL
+    SELECT f.id, f.user_id, p.connection_id, p.size, f.created_at, p.part_index
+    FROM file_parts p
+    JOIN files f ON f.id = p.file_id
+    LEFT JOIN storage_connections cc ON cc.id = p.copy_connection_id
+    WHERE (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
+      AND (p.copy_connection_id IS NULL OR p.copy_connection_id = p.connection_id OR cc.draining)
+      AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id AND t.part_index = p.part_index)
 )
-SELECT f.id, f.user_id, f.connection_id, f.size
-FROM files f
-LEFT JOIN storage_connections cc ON cc.id = f.copy_connection_id
-WHERE NOT f.external
-  AND f.parts = 0
-  AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
-  AND (f.copy_connection_id IS NULL OR f.copy_connection_id = f.connection_id OR cc.draining)
-  AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
-ORDER BY f.user_id, f.created_at, f.id
+SELECT id, user_id, connection_id, size, part_index
+FROM wanted
+ORDER BY user_id, created_at, id, part_index
 LIMIT 2000
 `
 
@@ -122,10 +170,13 @@ type ListFilesWantingCopiesRow struct {
 	UserID       uuid.UUID
 	ConnectionID uuid.UUID
 	Size         int64
+	PartIndex    int32
 }
 
 // Files that want a copy and have no good one: none yet, one in the file's own account,
 // or one in an account being emptied. One already queued, or failed, waits for that.
+// A split file is copied part by part, so each part that needs a copy is a row, and
+// part_index is -1 for a file stored whole.
 // Instance-wide on purpose: only the background job calls this.
 func (q *Queries) ListFilesWantingCopies(ctx context.Context) ([]ListFilesWantingCopiesRow, error) {
 	rows, err := q.db.Query(ctx, listFilesWantingCopies)
@@ -141,6 +192,7 @@ func (q *Queries) ListFilesWantingCopies(ctx context.Context) ([]ListFilesWantin
 			&i.UserID,
 			&i.ConnectionID,
 			&i.Size,
+			&i.PartIndex,
 		); err != nil {
 			return nil, err
 		}
@@ -190,6 +242,47 @@ func (q *Queries) PromoteFileCopyForObjectForOwner(ctx context.Context, arg Prom
 	return count, err
 }
 
+const promotePartCopyForObjectForOwner = `-- name: PromotePartCopyForObjectForOwner :one
+WITH promoted AS (
+    UPDATE file_parts p
+    SET connection_id = p.copy_connection_id,
+        object_id = p.copy_object_id,
+        copy_connection_id = NULL,
+        copy_object_id = NULL
+    WHERE p.user_id = $1 AND p.file_id = $2 AND p.connection_id = $3 AND p.object_id = $4
+      AND p.copy_connection_id IS NOT NULL AND p.copy_object_id IS NOT NULL
+    RETURNING p.file_id, p.part_index, p.connection_id, p.object_id
+),
+whole AS (
+    UPDATE files f
+    SET connection_id = promoted.connection_id, object_id = promoted.object_id
+    FROM promoted
+    WHERE f.id = promoted.file_id AND promoted.part_index = 0
+)
+SELECT count(*) FROM promoted
+`
+
+type PromotePartCopyForObjectForOwnerParams struct {
+	UserID       uuid.UUID
+	FileID       uuid.UUID
+	ConnectionID uuid.UUID
+	ObjectID     string
+}
+
+// A part whose object is gone carries on from its copy. The first part is also the file's
+// own object, so the file's row moves with it.
+func (q *Queries) PromotePartCopyForObjectForOwner(ctx context.Context, arg PromotePartCopyForObjectForOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, promotePartCopyForObjectForOwner,
+		arg.UserID,
+		arg.FileID,
+		arg.ConnectionID,
+		arg.ObjectID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const releaseFileCopyForOwner = `-- name: ReleaseFileCopyForOwner :exec
 WITH released AS (
     SELECT f.id, f.user_id, f.copy_connection_id, f.copy_object_id
@@ -223,6 +316,47 @@ func (q *Queries) ReleaseFileCopyForOwner(ctx context.Context, arg ReleaseFileCo
 	return err
 }
 
+const releasePartCopiesForOwner = `-- name: ReleasePartCopiesForOwner :exec
+WITH released AS (
+    SELECT p.file_id, p.part_index, p.user_id, p.copy_connection_id, p.copy_object_id
+    FROM file_parts p
+    WHERE p.user_id = $1 AND p.file_id = $2
+      AND p.copy_connection_id IS NOT NULL
+      AND p.copy_object_id IS NOT NULL
+      AND ($3::integer IS NULL OR p.part_index = $3::integer)
+      AND ($4::uuid IS NULL OR p.copy_connection_id = $4::uuid)
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT user_id, copy_connection_id, copy_object_id FROM released
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+UPDATE file_parts p
+SET copy_connection_id = NULL, copy_object_id = NULL
+FROM released
+WHERE p.file_id = released.file_id AND p.part_index = released.part_index
+`
+
+type ReleasePartCopiesForOwnerParams struct {
+	UserID       uuid.UUID
+	FileID       uuid.UUID
+	PartIndex    pgtype.Int4
+	ConnectionID uuid.NullUUID
+}
+
+// Lets the copies of a split file's parts go, noting them for deletion in the same step.
+// With part_index set only that part's goes, and with connection_id only one in that
+// account.
+func (q *Queries) ReleasePartCopiesForOwner(ctx context.Context, arg ReleasePartCopiesForOwnerParams) error {
+	_, err := q.db.Exec(ctx, releasePartCopiesForOwner,
+		arg.UserID,
+		arg.FileID,
+		arg.PartIndex,
+		arg.ConnectionID,
+	)
+	return err
+}
+
 const releaseUnwantedCopies = `-- name: ReleaseUnwantedCopies :execrows
 WITH RECURSIVE kept AS (
     SELECT id FROM folders WHERE keep_copy
@@ -251,6 +385,40 @@ WHERE files.id = unwanted.id
 // them, so none is ever lost track of. Instance-wide on purpose: background job only.
 func (q *Queries) ReleaseUnwantedCopies(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseUnwantedCopies)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseUnwantedPartCopies = `-- name: ReleaseUnwantedPartCopies :execrows
+WITH RECURSIVE kept AS (
+    SELECT id FROM folders WHERE keep_copy
+    UNION
+    SELECT c.id FROM folders c JOIN kept ON c.parent_id = kept.id
+),
+unwanted AS (
+    SELECT p.file_id, p.part_index, p.user_id, p.copy_connection_id, p.copy_object_id
+    FROM file_parts p
+    JOIN files f ON f.id = p.file_id
+    WHERE p.copy_connection_id IS NOT NULL
+      AND p.copy_object_id IS NOT NULL
+      AND NOT (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT user_id, copy_connection_id, copy_object_id FROM unwanted
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+UPDATE file_parts p
+SET copy_connection_id = NULL, copy_object_id = NULL
+FROM unwanted
+WHERE p.file_id = unwanted.file_id AND p.part_index = unwanted.part_index
+`
+
+// The same for the copies of split files' parts.
+func (q *Queries) ReleaseUnwantedPartCopies(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseUnwantedPartCopies)
 	if err != nil {
 		return 0, err
 	}
@@ -304,7 +472,7 @@ func (q *Queries) SetFileCopyForOwner(ctx context.Context, arg SetFileCopyForOwn
 
 const setFileKeepCopyForOwner = `-- name: SetFileKeepCopyForOwner :one
 UPDATE files SET keep_copy = $3 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id, parts, split_id
+RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id, parts, split_id, copied_parts
 `
 
 type SetFileKeepCopyForOwnerParams struct {
@@ -341,6 +509,7 @@ func (q *Queries) SetFileKeepCopyForOwner(ctx context.Context, arg SetFileKeepCo
 		&i.CopyObjectID,
 		&i.Parts,
 		&i.SplitID,
+		&i.CopiedParts,
 	)
 	return i, err
 }
@@ -370,5 +539,52 @@ func (q *Queries) SetFolderKeepCopyForOwner(ctx context.Context, arg SetFolderKe
 		&i.Encrypted,
 		&i.KeepCopy,
 	)
+	return i, err
+}
+
+const setPartCopyForOwner = `-- name: SetPartCopyForOwner :one
+WITH old AS (
+    SELECT o.file_id, o.part_index, o.copy_connection_id, o.copy_object_id
+    FROM file_parts o
+    WHERE o.user_id = $1 AND o.file_id = $2 AND o.part_index = $3 AND o.connection_id = $4 AND o.object_id = $5
+    FOR UPDATE
+)
+UPDATE file_parts p
+SET copy_connection_id = $6::uuid,
+    copy_object_id = $7::text
+FROM old
+WHERE p.file_id = old.file_id AND p.part_index = old.part_index
+RETURNING old.copy_connection_id AS old_connection_id, old.copy_object_id AS old_object_id
+`
+
+type SetPartCopyForOwnerParams struct {
+	UserID           uuid.UUID
+	FileID           uuid.UUID
+	PartIndex        int32
+	ConnectionID     uuid.UUID
+	ObjectID         string
+	CopyConnectionID uuid.UUID
+	CopyObjectID     string
+}
+
+type SetPartCopyForOwnerRow struct {
+	OldConnectionID uuid.NullUUID
+	OldObjectID     pgtype.Text
+}
+
+// Points a part at its new copy, if the part is still where the copy was made from, and
+// says where the copy it replaces was.
+func (q *Queries) SetPartCopyForOwner(ctx context.Context, arg SetPartCopyForOwnerParams) (SetPartCopyForOwnerRow, error) {
+	row := q.db.QueryRow(ctx, setPartCopyForOwner,
+		arg.UserID,
+		arg.FileID,
+		arg.PartIndex,
+		arg.ConnectionID,
+		arg.ObjectID,
+		arg.CopyConnectionID,
+		arg.CopyObjectID,
+	)
+	var i SetPartCopyForOwnerRow
+	err := row.Scan(&i.OldConnectionID, &i.OldObjectID)
 	return i, err
 }

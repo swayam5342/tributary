@@ -57,17 +57,20 @@ type File struct {
 	CopyObjectID     pgtype.Text
 	Parts            int32
 	SplitID          uuid.NullUUID
+	CopiedParts      int32
 }
 
 type FilePart struct {
-	FileID       uuid.UUID
-	PartIndex    int32
-	UserID       uuid.UUID
-	ConnectionID uuid.UUID
-	ObjectID     string
-	StartOffset  int64
-	Size         int64
-	Checksum     string
+	FileID           uuid.UUID
+	PartIndex        int32
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	ObjectID         string
+	StartOffset      int64
+	Size             int64
+	Checksum         string
+	CopyConnectionID uuid.NullUUID
+	CopyObjectID     pgtype.Text
 }
 
 type FileProblem struct {

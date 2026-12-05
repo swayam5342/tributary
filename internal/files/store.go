@@ -366,6 +366,7 @@ func toRecord(row dbgen.File) fileRecord {
 			Starred:      row.StarredAt != nil,
 			KeepCopy:     row.KeepCopy,
 			Parts:        int(row.Parts),
+			CopiedParts:  int(row.CopiedParts),
 			TrashedAt:    row.TrashedAt,
 			CreatedAt:    row.CreatedAt,
 			UpdatedAt:    row.UpdatedAt,

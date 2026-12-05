@@ -45,6 +45,32 @@ SET connection_id = copy_connection_id,
     copy_object_id = NULL
 WHERE user_id = $1 AND connection_id = $2 AND copy_connection_id IS NOT NULL AND copy_object_id IS NOT NULL;
 
+-- The same for the parts of split files.
+-- name: PromotePartCopiesFromConnectionForOwner :one
+WITH promoted AS (
+    UPDATE file_parts p
+    SET connection_id = p.copy_connection_id,
+        object_id = p.copy_object_id,
+        copy_connection_id = NULL,
+        copy_object_id = NULL
+    WHERE p.user_id = $1 AND p.connection_id = $2
+      AND p.copy_connection_id IS NOT NULL AND p.copy_object_id IS NOT NULL
+      AND p.copy_connection_id <> $2
+    RETURNING p.file_id, p.part_index, p.connection_id, p.object_id
+),
+whole AS (
+    UPDATE files f
+    SET connection_id = promoted.connection_id, object_id = promoted.object_id
+    FROM promoted
+    WHERE f.id = promoted.file_id AND promoted.part_index = 0
+)
+SELECT count(DISTINCT file_id) FROM promoted;
+
+-- name: ClearPartCopiesOnConnectionForOwner :exec
+UPDATE file_parts
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2;
+
 -- The copies in an account that's going are forgotten. They stay in it, like its files.
 -- name: ClearCopiesOnConnectionForOwner :exec
 UPDATE files
@@ -52,8 +78,9 @@ SET copy_connection_id = NULL, copy_object_id = NULL
 WHERE user_id = $1 AND copy_connection_id = $2;
 
 -- A split file can't be read with a part gone, so removing an account that holds one of
--- its parts removes it. Its other parts stay in their accounts, as a removed account's
--- files stay in it, so linking the account again brings the file back.
+-- its parts, with no copy elsewhere, removes it. Its other parts and their copies stay in
+-- their accounts, as a removed account's files stay in it, so linking the account again
+-- brings the file back with them.
 -- name: DeleteSplitFilesOnConnectionForOwner :execrows
 DELETE FROM files f
 WHERE f.user_id = $1 AND f.parts > 0

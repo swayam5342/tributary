@@ -434,6 +434,9 @@ type File struct {
 	ConnectionId openapi_types.UUID `json:"connection_id"`
 	ContentType  string             `json:"content_type"`
 
+	// CopiedParts How many of a split file's parts have a second copy, each in an account other than its part's. copy_connection_id is always null for a split file.
+	CopiedParts int `json:"copied_parts"`
+
 	// CopyConnectionId The account holding its second copy, once one is made.
 	CopyConnectionId *openapi_types.UUID `json:"copy_connection_id"`
 	CreatedAt        time.Time           `json:"created_at"`
@@ -450,7 +453,7 @@ type File struct {
 	KeepCopy bool   `json:"keep_copy"`
 	Name     string `json:"name"`
 
-	// Parts How many parts the file is split into, each in one account, or 0 if it's stored whole in connection_id. A split file has no thumbnail, Google link, second copy or move.
+	// Parts How many parts the file is split into, each in one account, or 0 if it's stored whole in connection_id. A split file has no thumbnail or Google link, and can't be moved to another account.
 	Parts int `json:"parts"`
 
 	// Preview How the file can be shown, if at all. Text is read and shown as text by the app: it's never served inline.

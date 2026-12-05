@@ -152,7 +152,7 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
 )
-SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id, files.parts, files.split_id
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id, files.parts, files.split_id, files.copied_parts
 FROM files
 WHERE files.user_id = $1
   AND files.size > 0
@@ -208,6 +208,7 @@ func (q *Queries) ListDuplicateFilesForOwner(ctx context.Context, userID uuid.UU
 			&i.CopyObjectID,
 			&i.Parts,
 			&i.SplitID,
+			&i.CopiedParts,
 		); err != nil {
 			return nil, err
 		}
@@ -258,7 +259,7 @@ func (q *Queries) ListFileProblemsForOwner(ctx context.Context, userID uuid.UUID
 }
 
 const listFilesToCheck = `-- name: ListFilesToCheck :many
-SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id, parts, split_id
+SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id, parts, split_id, copied_parts
 FROM files
 WHERE checksum IS NOT NULL AND NOT external AND size <= $1
 ORDER BY checked_at NULLS FIRST, id
@@ -306,6 +307,7 @@ func (q *Queries) ListFilesToCheck(ctx context.Context, arg ListFilesToCheckPara
 			&i.CopyObjectID,
 			&i.Parts,
 			&i.SplitID,
+			&i.CopiedParts,
 		); err != nil {
 			return nil, err
 		}

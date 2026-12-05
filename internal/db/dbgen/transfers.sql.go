@@ -226,7 +226,9 @@ SELECT EXISTS (
     WHERE (f.connection_id = $1::uuid AND f.object_id = $2::text)
        OR (f.copy_connection_id = $1::uuid AND f.copy_object_id = $2::text)
 ) OR EXISTS (
-    SELECT 1 FROM file_parts p WHERE p.connection_id = $1::uuid AND p.object_id = $2::text
+    SELECT 1 FROM file_parts p
+    WHERE (p.connection_id = $1::uuid AND p.object_id = $2::text)
+       OR (p.copy_connection_id = $1::uuid AND p.copy_object_id = $2::text)
 )
 `
 

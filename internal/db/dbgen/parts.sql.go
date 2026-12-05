@@ -225,7 +225,7 @@ func (q *Queries) ListCompleteStrayGroupsForOwner(ctx context.Context, userID uu
 }
 
 const listFilePartsForOwner = `-- name: ListFilePartsForOwner :many
-SELECT file_id, part_index, user_id, connection_id, object_id, start_offset, size, checksum FROM file_parts WHERE user_id = $1 AND file_id = $2 ORDER BY part_index
+SELECT file_id, part_index, user_id, connection_id, object_id, start_offset, size, checksum, copy_connection_id, copy_object_id FROM file_parts WHERE user_id = $1 AND file_id = $2 ORDER BY part_index
 `
 
 type ListFilePartsForOwnerParams struct {
@@ -251,6 +251,8 @@ func (q *Queries) ListFilePartsForOwner(ctx context.Context, arg ListFilePartsFo
 			&i.StartOffset,
 			&i.Size,
 			&i.Checksum,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}

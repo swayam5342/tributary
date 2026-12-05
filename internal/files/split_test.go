@@ -80,7 +80,15 @@ func TestSplitFiles(t *testing.T) {
 		{"a file that fits isn't split", testSplitOnlyWhenNeeded},
 		{"an encrypted file splits on frames", testSplitEncrypted},
 		{"changes reach every part", testSplitChanges},
-		{"links, copies and moves are refused", testSplitRefusals},
+		{"links and moves are refused", testSplitRefusals},
+		{"parts are copied to accounts other than their own", testSplitCopies},
+		{"a part whose account fails is read from its copy", testSplitCopyRead},
+		{"a gone part carries on from its copy", testSplitCopyPromoted},
+		{"removing an account keeps split files whose parts have copies", testSplitCopyKeptOnRemove},
+		{"unmarking or deleting removes the part copies", testSplitCopyReleased},
+		{"a part moved onto its copy's account lets the copy go", testSplitCopyMoveOnto},
+		{"a lost database brings part copies back", testSplitCopyRecovered},
+		{"a part copy stands in for a part lost with the database", testSplitCopyStandsIn},
 		{"emptying an account moves its parts", testSplitEmpty},
 		{"a sync puts a lost file back together", testSplitSyncReassembles},
 		{"a gone part removes the file and says so", testSplitPartGone},
@@ -243,6 +251,223 @@ func testSplitChanges(t *testing.T, f *uploadFixture) {
 	}
 }
 
+// copiedSplit uploads a 1 MiB file split across a and b, and copies its parts to c.
+func (f *uploadFixture) copiedSplit(t *testing.T, user uuid.UUID) (a, b, c uuid.UUID, file File, body []byte) {
+	t.Helper()
+	a, b = f.twoAccounts(t, user)
+	body = pattern(1024 * kib)
+	file = f.sendPieces(t, user, nil, "big.bin", body)
+	c = f.link(t, user, "c@gmail.com", 4096*kib)
+	if got := f.keep(t, user, file.ID, true); !got.KeepCopy {
+		t.Fatalf("file = %+v", got)
+	}
+	if run := f.runMoves(t); run.Copied != 2 || run.Failed != 0 {
+		t.Fatalf("run = %+v", run)
+	}
+	return a, b, c, file, body
+}
+
+func testSplitCopies(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, _, c, file, _ := f.copiedSplit(t, user)
+	if got := f.record(t, user, file.ID).CopiedParts; got != 2 {
+		t.Errorf("copied parts = %d", got)
+	}
+	parts, err := f.service.store.FilePartsForOwner(f.ctx, user, file.ID)
+	if err != nil {
+		t.Fatalf("FilePartsForOwner: %v", err)
+	}
+	for _, part := range parts {
+		if !part.copyConnectionID.Valid || part.copyConnectionID.UUID == part.ConnectionID || part.copyConnectionID.UUID != c {
+			t.Errorf("part %d in %s has its copy in %v", part.Index, part.ConnectionID, part.copyConnectionID)
+			continue
+		}
+		copied, err := f.account("c@gmail.com").Describe(f.ctx, part.copyObjectID)
+		if err != nil {
+			t.Fatalf("Describe: %v", err)
+		}
+		if copied.Properties[copyTag] != part.objectID || copied.Properties[partTag] == "" {
+			t.Errorf("part %d's copy is tagged %v", part.Index, copied.Properties)
+		}
+	}
+	if queue, err := f.service.ListTransfers(f.ctx, user); err != nil || queue.Uncopied != 0 {
+		t.Errorf("uncopied = %d, %v", queue.Uncopied, err)
+	}
+	// Nothing more to do, and the parts stay where they are.
+	if run := f.runMoves(t); run.Copied != 0 || run.Removed != 0 {
+		t.Errorf("second run = %+v", run)
+	}
+	if na, nb := f.objects("a@gmail.com"), f.objects("b@gmail.com"); na != 1 || nb != 1 {
+		t.Errorf("a %d, b %d", na, nb)
+	}
+}
+
+func testSplitCopyRead(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, _, _, file, body := f.copiedSplit(t, user)
+	f.only("b@gmail.com", func(p provider.Provider) provider.Provider { return unreadable{p} })
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+}
+
+func testSplitCopyPromoted(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, b, c, file, body := f.copiedSplit(t, user)
+	f.ageAll(t, "b@gmail.com")
+	part := f.partsIn("b@gmail.com")["big.bin (part 2 of 2)"]
+	if err := f.account("b@gmail.com").Delete(f.ctx, part.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if result := f.sync(t, user, b); result.Removed != 0 {
+		t.Errorf("sync = %+v", result)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+	if problems := f.problems(t, user); len(problems) != 0 {
+		t.Errorf("problems = %+v", problems)
+	}
+	if n := f.count(t, `SELECT count(*) FROM file_parts WHERE connection_id = $1`, c); n != 1 {
+		t.Errorf("%d parts in c", n)
+	}
+	if got := f.record(t, user, file.ID).CopiedParts; got != 1 {
+		t.Errorf("copied parts = %d", got)
+	}
+	// The part that was a copy stops saying so, and the next run copies it again.
+	f.ageAll(t, "c@gmail.com")
+	f.sync(t, user, c)
+	promoted := f.partsIn("c@gmail.com")["big.bin (part 2 of 2)"]
+	if got := f.tagOf(t, "c@gmail.com", promoted.ID, copyTag); got != "" {
+		t.Errorf("the promoted part still says it's a copy of %q", got)
+	}
+	if run := f.runMoves(t); run.Copied != 1 {
+		t.Errorf("run = %+v", run)
+	}
+}
+
+func testSplitCopyKeptOnRemove(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, _, _, file, body := f.copiedSplit(t, user)
+	if err := f.storage.Delete(f.ctx, user, a, "203.0.113.7"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if n := f.files(t, user); n != 1 {
+		t.Fatalf("%d files", n)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+	if got := f.connectionOf(t, user, file.ID); got == a {
+		t.Error("the file still points at the removed account")
+	}
+}
+
+func testSplitCopyReleased(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, _, _, file, _ := f.copiedSplit(t, user)
+	f.keep(t, user, file.ID, false)
+	if run := f.runMoves(t); run.Removed != 2 {
+		t.Fatalf("run = %+v", run)
+	}
+	if n := f.objects("c@gmail.com"); n != 0 {
+		t.Errorf("c holds %d", n)
+	}
+	if got := f.record(t, user, file.ID).CopiedParts; got != 0 {
+		t.Errorf("copied parts = %d", got)
+	}
+
+	f.keep(t, user, file.ID, true)
+	f.runMoves(t)
+	if err := f.service.TrashFile(f.ctx, user, file.ID, "203.0.113.7"); err != nil {
+		t.Fatalf("TrashFile: %v", err)
+	}
+	if err := f.service.DeleteFile(f.ctx, user, file.ID, "203.0.113.7"); err != nil {
+		t.Fatalf("DeleteFile: %v", err)
+	}
+	f.runMoves(t)
+	for _, email := range []string{"a@gmail.com", "b@gmail.com", "c@gmail.com"} {
+		if n := f.objects(email); n != 0 {
+			t.Errorf("%s holds %d", email, n)
+		}
+	}
+}
+
+func testSplitCopyMoveOnto(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, b, c, file, body := f.copiedSplit(t, user)
+	if _, err := f.service.EmptyConnection(f.ctx, user, b, "203.0.113.7"); err != nil {
+		t.Fatalf("EmptyConnection: %v", err)
+	}
+	f.runMoves(t)
+	if n := f.count(t, `SELECT count(*) FROM file_parts WHERE connection_id = $1 AND part_index = 1`, c); n != 1 {
+		t.Fatal("part 1 didn't move to c")
+	}
+	if n := f.count(t, `SELECT count(*) FROM file_parts WHERE part_index = 1 AND copy_connection_id = $1`, c); n != 0 {
+		t.Error("part 1 still has a copy in its own account")
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+}
+
+func testSplitCopyRecovered(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b, c, _, body := f.copiedSplit(t, user)
+	for _, email := range []string{"a@gmail.com", "b@gmail.com", "c@gmail.com"} {
+		f.ageAll(t, email)
+	}
+	f.wipe(t, user)
+	// The copies' account first: they wait for their file.
+	for _, connection := range []uuid.UUID{c, a, b} {
+		f.sync(t, user, connection)
+	}
+	if n := f.files(t, user); n != 1 {
+		t.Fatalf("%d files", n)
+	}
+	file := f.recorded1(t, user)
+	if file.Parts != 2 || file.CopiedParts != 2 || !file.KeepCopy {
+		t.Errorf("file = %+v", file)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+}
+
+func testSplitCopyStandsIn(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b, c, _, body := f.copiedSplit(t, user)
+	part := f.partsIn("b@gmail.com")["big.bin (part 2 of 2)"]
+	if err := f.account("b@gmail.com").Delete(f.ctx, part.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	for _, email := range []string{"a@gmail.com", "b@gmail.com", "c@gmail.com"} {
+		f.ageAll(t, email)
+	}
+	f.wipe(t, user)
+	for _, connection := range []uuid.UUID{a, b, c} {
+		f.sync(t, user, connection)
+	}
+	if n := f.files(t, user); n != 0 {
+		t.Fatalf("%d files before the wait", n)
+	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE stray_copies SET found_at = now() - interval '25 hours'`); err != nil {
+		t.Fatalf("age strays: %v", err)
+	}
+	f.sync(t, user, c)
+	if n := f.files(t, user); n != 1 {
+		t.Fatalf("%d files after the wait", n)
+	}
+	file := f.recorded1(t, user)
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+	// Part 1 carries on from its copy, and part 0's copy goes back with part 0.
+	if file.CopiedParts != 1 {
+		t.Errorf("copied parts = %d", file.CopiedParts)
+	}
+}
+
 func testSplitRefusals(t *testing.T, f *uploadFixture) {
 	user := f.user(t)
 	_, b := f.twoAccounts(t, user)
@@ -251,9 +476,6 @@ func testSplitRefusals(t *testing.T, f *uploadFixture) {
 
 	if _, err := f.service.ShareFile(f.ctx, user, file.ID, ShareInput{Role: "viewer"}, "203.0.113.7"); !errors.Is(err, ErrSplitFile) {
 		t.Errorf("ShareFile: err = %v", err)
-	}
-	if _, err := f.service.SetFileKeepCopy(f.ctx, user, file.ID, true); !errors.Is(err, ErrSplitFile) {
-		t.Errorf("SetFileKeepCopy: err = %v", err)
 	}
 	if _, err := f.service.TransferFiles(f.ctx, user, []uuid.UUID{file.ID}, b, "203.0.113.7"); !errors.Is(err, ErrSplitFile) {
 		t.Errorf("TransferFiles: err = %v", err)
