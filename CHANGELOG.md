@@ -9,6 +9,7 @@
 ### Added
 
 - Two-factor sign-in with an authenticator app, from the account page. It asks for a code after the password or Google, comes with ten recovery codes, and can be turned off for someone by the admin or with `tributary-cli reset-2fa`.
+- Second copies: choose **Keep a copy in another account** from a file's or folder's menu, and Tributary keeps a checked copy in a different linked account. If the first account fails or loses the file, it's read from the copy, and removing an account keeps every file that has one. Copies use space in the other account. If the database is ever lost, a sync brings copies back as duplicates, which the Duplicates page finds.
 
 ## 0.1.3 (7 November 2026)
 

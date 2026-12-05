@@ -59,6 +59,7 @@
 | **Find duplicates** | Files with the same content, by hash, and how much space you'd get back. |
 | **Preview** | Images, video, PDFs, text and code open in the viewer. |
 | **Zip downloads** | A folder or a selection as one zip. |
+| **Second copies** | Keep a checked copy of chosen files or folders in another linked account, so losing one account doesn't lose them. |
 | **Moving between accounts** | Rebalance accounts, or empty one before unlinking it. Each file is copied and checked before the old copy is removed. |
 | **Google links** | Share one file with a public link (view, comment or edit) with an optional expiry. Off until the admin turns them on. |
 | **Add from Drive** | Bring in files you already have in Drive, using Google's picker. |
@@ -289,7 +290,8 @@ Ready-built images are on Docker Hub as [`swayam5342/tributary-api`](https://hub
 | :--- | :--- |
 | **The name** | Tributary used to be called dextro. That's why the folder in your Drive, the database and the `DEXTRO_` settings still use the old name: changing them would lose track of data that's already there. |
 | **Encrypted files need your key** | They stay in Drive if you stop using Tributary, but can't be read without `ENCRYPTION_KEYS`. Their names stay visible in Drive. |
-| **A file lives whole in one account** | Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room. |
+| **A file lives whole in one account** | Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room. Ask for a second copy of what you can't lose. |
+| **Copies after a lost database** | A sync brings second copies back as ordinary files, so they show as duplicates. The Duplicates page finds them. |
 | **Manual Drive changes** | Mostly aren't copied back. Deletions are noticed, but renames and moves aren't. |
 | **The trash is Tributary's own** | It doesn't appear in Drive, and it only empties when you tell it to. |
 | **Link expiry needs the server running** | Google has no expiry for public links, so Tributary removes them itself. If the server is off at that moment, the link keeps working until it's back. |

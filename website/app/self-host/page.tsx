@@ -27,6 +27,7 @@ const GROUPS: DocGroup[] = [
     title: "Run it",
     items: [
       ["encrypt", "Encrypted folders"],
+      ["copies", "Second copies"],
       ["checks", "File checks"],
       ["admin", "Admin commands"],
       ["update", "Update and back up"],
@@ -136,6 +137,19 @@ export default function SelfHost() {
         Viewing, downloads, zips, moves and API keys all keep working. Names stay visible in Drive, and encrypted files have no thumbnails or
         Google links. Each file's key is sealed with <code>ENCRYPTION_KEYS</code>, so back that up before you use this: if it's lost, so are
         these files, even with a backup of the database.
+      </p>
+    </section>
+
+    <section>
+      <h2 id="copies">Second copies</h2>
+      <p>
+        Each file lives whole in one account, so losing that account loses the file. Choose <strong>Keep a copy in another account</strong>{" "}
+        from a file's or folder's menu, and Tributary copies it to a different linked account in the background and checks the copy. It needs
+        at least two accounts, and the copy uses space in the other one.
+      </p>
+      <p>
+        If the first account fails or loses the file, it's read from the copy, and removing an account keeps every file that has one. If the
+        database is ever lost, a sync brings copies back as ordinary files, which the Duplicates page finds.
       </p>
     </section>
 
