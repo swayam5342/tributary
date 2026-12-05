@@ -38,7 +38,8 @@ function TextStage({ file }: { file: File }) {
   return (
     <div className="grid size-full grid-rows-[minmax(0,1fr)_auto] gap-2">
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- so the keyboard can scroll it. */}
-      <pre tabIndex={0} className="overflow-auto rounded-[14px] bg-card px-14 py-4 font-mono text-[13px] leading-relaxed outline-none">
+      {/* Long lines wrap, because a sideways scroll is easy to miss where scrollbars are hidden. */}
+      <pre tabIndex={0} className="overflow-auto rounded-[14px] bg-card px-14 py-4 font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap outline-none">
         {data}
       </pre>
       {file.size > TEXT_PREVIEW_BYTES && (
@@ -167,7 +168,8 @@ export function Viewer({ file, previous, next, accountName, trashError, onShow, 
               </Button>
             </DialogClose>
           </div>
-          <div className="relative grid min-h-0 place-items-center p-4">
+          {/* One cell of definite size, so a long text file scrolls inside it instead of running off the page. */}
+          <div className="relative grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center p-4">
             <Stage key={file.id} file={file} />
             {previous && (
               <Button variant="outline" size="icon" className="absolute top-1/2 left-4 -translate-y-1/2" aria-label="Previous file" onClick={() => onShow(previous)}>
