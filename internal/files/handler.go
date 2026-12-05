@@ -133,10 +133,11 @@ func (h *Handler) ListFolder(w http.ResponseWriter, r *http.Request, params apig
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, apigen.FolderContents{
-		Path:      toAPIFolders(contents.Path),
-		Folders:   toAPIFolders(contents.Folders),
-		Files:     toAPIFiles(contents.Files),
-		Encrypted: contents.Encrypted,
+		Path:        toAPIFolders(contents.Path),
+		Folders:     toAPIFolders(contents.Folders),
+		Files:       toAPIFiles(contents.Files),
+		Encrypted:   contents.Encrypted,
+		KeepsCopies: contents.KeepsCopies,
 	})
 }
 
@@ -394,6 +395,34 @@ func (h *Handler) SetFolderEncryption(w http.ResponseWriter, r *http.Request, id
 	httpx.WriteJSON(w, http.StatusOK, toAPIFolder(folder))
 }
 
+// SetFolderKeepCopy implements apigen.ServerInterface.
+func (h *Handler) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	var body apigen.KeepCopy
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	folder, err := h.service.SetFolderKeepCopy(r.Context(), userID(r), id, body.KeepCopy)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toAPIFolder(folder))
+}
+
+// SetFileKeepCopy implements apigen.ServerInterface.
+func (h *Handler) SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	var body apigen.KeepCopy
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	file, err := h.service.SetFileKeepCopy(r.Context(), userID(r), id, body.KeepCopy)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toAPIFile(file))
+}
+
 // CreateFolder implements apigen.ServerInterface.
 func (h *Handler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 	var body apigen.FolderInput
@@ -570,19 +599,21 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 func toAPIFile(f File) apigen.File {
 	return apigen.File{
-		Id:           f.ID,
-		Name:         f.Name,
-		Size:         f.Size,
-		ContentType:  f.ContentType,
-		External:     f.External,
-		Starred:      f.Starred,
-		Preview:      previewOf(f.ContentType, f.Name),
-		Encrypted:    f.Encrypted,
-		ConnectionId: f.ConnectionID,
-		FolderId:     f.FolderID,
-		TrashedAt:    f.TrashedAt,
-		CreatedAt:    f.CreatedAt,
-		UpdatedAt:    f.UpdatedAt,
+		Id:               f.ID,
+		Name:             f.Name,
+		Size:             f.Size,
+		ContentType:      f.ContentType,
+		External:         f.External,
+		Starred:          f.Starred,
+		Preview:          previewOf(f.ContentType, f.Name),
+		Encrypted:        f.Encrypted,
+		KeepCopy:         f.KeepCopy,
+		CopyConnectionId: f.CopyConnectionID,
+		ConnectionId:     f.ConnectionID,
+		FolderId:         f.FolderID,
+		TrashedAt:        f.TrashedAt,
+		CreatedAt:        f.CreatedAt,
+		UpdatedAt:        f.UpdatedAt,
 	}
 }
 
@@ -600,6 +631,7 @@ func toAPIFolder(f Folder) apigen.Folder {
 		Name:      f.Name,
 		ParentId:  f.ParentID,
 		Encrypted: f.Encrypted,
+		KeepCopy:  f.KeepCopy,
 		TrashedAt: f.TrashedAt,
 		CreatedAt: f.CreatedAt,
 		UpdatedAt: f.UpdatedAt,

@@ -212,6 +212,24 @@ func (e ShareRole) Valid() bool {
 	}
 }
 
+// Defines values for TransferKind.
+const (
+	Copy TransferKind = "copy"
+	Move TransferKind = "move"
+)
+
+// Valid indicates whether the value is a known member of the TransferKind enum.
+func (e TransferKind) Valid() bool {
+	switch e {
+	case Copy:
+		return true
+	case Move:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TransferStatus.
 const (
 	Failed  TransferStatus = "failed"
@@ -415,7 +433,10 @@ type Error struct {
 type File struct {
 	ConnectionId openapi_types.UUID `json:"connection_id"`
 	ContentType  string             `json:"content_type"`
-	CreatedAt    time.Time          `json:"created_at"`
+
+	// CopyConnectionId The account holding its second copy, once one is made.
+	CopyConnectionId *openapi_types.UUID `json:"copy_connection_id"`
+	CreatedAt        time.Time           `json:"created_at"`
 
 	// Encrypted The storage account only has encrypted bytes.
 	Encrypted bool `json:"encrypted"`
@@ -424,7 +445,10 @@ type File struct {
 	External bool                `json:"external"`
 	FolderId *openapi_types.UUID `json:"folder_id"`
 	Id       openapi_types.UUID  `json:"id"`
-	Name     string              `json:"name"`
+
+	// KeepCopy This file's own setting. A folder above it can also ask for a copy.
+	KeepCopy bool   `json:"keep_copy"`
+	Name     string `json:"name"`
 
 	// Preview How the file can be shown, if at all. Text is read and shown as text by the app: it's never served inline.
 	Preview   FilePreview `json:"preview"`
@@ -481,8 +505,11 @@ type Folder struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// Encrypted This folder's own setting. A folder above it can also turn encryption on.
-	Encrypted bool                `json:"encrypted"`
-	Id        openapi_types.UUID  `json:"id"`
+	Encrypted bool               `json:"encrypted"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// KeepCopy This folder's own setting. A folder above it can also ask for copies.
+	KeepCopy  bool                `json:"keep_copy"`
 	Name      string              `json:"name"`
 	ParentId  *openapi_types.UUID `json:"parent_id"`
 	TrashedAt *time.Time          `json:"trashed_at"`
@@ -495,6 +522,9 @@ type FolderContents struct {
 	Encrypted bool     `json:"encrypted"`
 	Files     []File   `json:"files"`
 	Folders   []Folder `json:"folders"`
+
+	// KeepsCopies Whether files here keep second copies, by this folder or one above it.
+	KeepsCopies bool `json:"keeps_copies"`
 
 	// Path The folders from the top level down to this one.
 	Path []Folder `json:"path"`
@@ -537,6 +567,11 @@ type JobRun struct {
 	FinishedAt time.Time `json:"finished_at"`
 	Name       string    `json:"name"`
 	Succeeded  bool      `json:"succeeded"`
+}
+
+// KeepCopy defines model for KeepCopy.
+type KeepCopy struct {
+	KeepCopy bool `json:"keep_copy"`
 }
 
 // ManagedUser An account as the admin sees it. It says nothing about the person's files.
@@ -772,20 +807,26 @@ type SyncResult struct {
 	Removed int `json:"removed"`
 }
 
-// Transfer A file moving between accounts.
+// Transfer A file moving between accounts, or a second copy being made.
 type Transfer struct {
 	Copied int64 `json:"copied"`
 
 	// Failure Why it failed, safe to show.
-	Failure            *string            `json:"failure,omitempty"`
-	FileId             openapi_types.UUID `json:"file_id"`
-	Id                 openapi_types.UUID `json:"id"`
+	Failure *string            `json:"failure,omitempty"`
+	FileId  openapi_types.UUID `json:"file_id"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// Kind A copy leaves the file where it is.
+	Kind               TransferKind       `json:"kind"`
 	Name               string             `json:"name"`
 	Size               int64              `json:"size"`
 	SourceConnectionId openapi_types.UUID `json:"source_connection_id"`
 	Status             TransferStatus     `json:"status"`
 	TargetConnectionId openapi_types.UUID `json:"target_connection_id"`
 }
+
+// TransferKind A copy leaves the file where it is.
+type TransferKind string
 
 // TransferStatus defines model for Transfer.Status.
 type TransferStatus string
@@ -795,13 +836,16 @@ type TransferQueue struct {
 	Accounts []AccountFiles `json:"accounts"`
 	Failed   int            `json:"failed"`
 
-	// Removing Old copies of moved files still to be removed from their accounts.
+	// Removing Old copies of moved files, and copies nothing wants, still to be removed from their accounts.
 	Removing int `json:"removing"`
 
 	// Transfers The first hundred, waiting ones first.
-	Transfers    []Transfer `json:"transfers"`
-	Waiting      int        `json:"waiting"`
-	WaitingBytes int64      `json:"waiting_bytes"`
+	Transfers []Transfer `json:"transfers"`
+
+	// Uncopied Files that want a second copy and don't have one yet.
+	Uncopied     int   `json:"uncopied"`
+	Waiting      int   `json:"waiting"`
+	WaitingBytes int64 `json:"waiting_bytes"`
 }
 
 // TransferResult defines model for TransferResult.
@@ -998,6 +1042,9 @@ type EnableTwoFactorJSONRequestBody = TwoFactorCode
 // RenameFileJSONRequestBody defines body for RenameFile for application/json ContentType.
 type RenameFileJSONRequestBody = NameInput
 
+// SetFileKeepCopyJSONRequestBody defines body for SetFileKeepCopy for application/json ContentType.
+type SetFileKeepCopyJSONRequestBody = KeepCopy
+
 // MoveFileJSONRequestBody defines body for MoveFile for application/json ContentType.
 type MoveFileJSONRequestBody = MoveFileInput
 
@@ -1012,6 +1059,9 @@ type RenameFolderJSONRequestBody = NameInput
 
 // SetFolderEncryptionJSONRequestBody defines body for SetFolderEncryption for application/json ContentType.
 type SetFolderEncryptionJSONRequestBody = FolderEncryption
+
+// SetFolderKeepCopyJSONRequestBody defines body for SetFolderKeepCopy for application/json ContentType.
+type SetFolderKeepCopyJSONRequestBody = KeepCopy
 
 // MoveFolderJSONRequestBody defines body for MoveFolder for application/json ContentType.
 type MoveFolderJSONRequestBody = MoveFolderInput
@@ -1141,6 +1191,9 @@ type ServerInterface interface {
 	// DownloadFile Stream a file's content
 	// (GET /api/v1/files/{id}/content)
 	DownloadFile(w http.ResponseWriter, r *http.Request, id Id, params DownloadFileParams)
+	// SetFileKeepCopy Keep a second copy of a file, or stop
+	// (PUT /api/v1/files/{id}/keep-copy)
+	SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id Id)
 	// MoveFile Move a file to another folder
 	// (POST /api/v1/files/{id}/move)
 	MoveFile(w http.ResponseWriter, r *http.Request, id Id)
@@ -1177,6 +1230,9 @@ type ServerInterface interface {
 	// SetFolderEncryption Encrypt new files in a folder, or stop
 	// (PUT /api/v1/folders/{id}/encryption)
 	SetFolderEncryption(w http.ResponseWriter, r *http.Request, id Id)
+	// SetFolderKeepCopy Keep a second copy of everything in a folder, or stop
+	// (PUT /api/v1/folders/{id}/keep-copy)
+	SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id Id)
 	// MoveFolder Move a folder into another folder
 	// (POST /api/v1/folders/{id}/move)
 	MoveFolder(w http.ResponseWriter, r *http.Request, id Id)
@@ -1507,6 +1563,12 @@ func (_ Unimplemented) DownloadFile(w http.ResponseWriter, r *http.Request, id I
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// SetFileKeepCopy Keep a second copy of a file, or stop
+// (PUT /api/v1/files/{id}/keep-copy)
+func (_ Unimplemented) SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // MoveFile Move a file to another folder
 // (POST /api/v1/files/{id}/move)
 func (_ Unimplemented) MoveFile(w http.ResponseWriter, r *http.Request, id Id) {
@@ -1576,6 +1638,12 @@ func (_ Unimplemented) RenameFolder(w http.ResponseWriter, r *http.Request, id I
 // SetFolderEncryption Encrypt new files in a folder, or stop
 // (PUT /api/v1/folders/{id}/encryption)
 func (_ Unimplemented) SetFolderEncryption(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetFolderKeepCopy Keep a second copy of everything in a folder, or stop
+// (PUT /api/v1/folders/{id}/keep-copy)
+func (_ Unimplemented) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2586,6 +2654,32 @@ func (siw *ServerInterfaceWrapper) DownloadFile(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// SetFileKeepCopy operation middleware
+func (siw *ServerInterfaceWrapper) SetFileKeepCopy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetFileKeepCopy(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // MoveFile operation middleware
 func (siw *ServerInterfaceWrapper) MoveFile(w http.ResponseWriter, r *http.Request) {
 
@@ -2877,6 +2971,32 @@ func (siw *ServerInterfaceWrapper) SetFolderEncryption(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetFolderEncryption(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetFolderKeepCopy operation middleware
+func (siw *ServerInterfaceWrapper) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetFolderKeepCopy(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3868,6 +3988,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/folders/{id}/encryption", wrapper.SetFolderEncryption)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/folders/{id}/keep-copy", wrapper.SetFolderKeepCopy)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/folders/{id}/move", wrapper.MoveFolder)
 	})
 	r.Group(func(r chi.Router) {
@@ -3905,6 +4028,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/starred", wrapper.ListStarredFiles)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/files/{id}/keep-copy", wrapper.SetFileKeepCopy)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/files/{id}/star", wrapper.UnstarFile)

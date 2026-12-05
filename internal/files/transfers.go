@@ -74,6 +74,8 @@ type Transfer struct {
 	SourceConnectionID uuid.UUID
 	TargetConnectionID uuid.UUID
 	Failure            string
+	// Copy says it's making a second copy, which leaves the file where it is.
+	Copy bool
 }
 
 // AccountFiles says what an account holds. External files are the ones that can't move.
@@ -91,6 +93,8 @@ type TransferQueue struct {
 	Failed       int64
 	Removing     int64
 	Accounts     []AccountFiles
+	// Uncopied is how many files want a second copy and don't have one yet.
+	Uncopied int64
 }
 
 // TransferResult says how a request went. Skipped files stay where they are.
@@ -102,6 +106,7 @@ type TransferResult struct {
 // TransferRun says what one run of the background job did.
 type TransferRun struct {
 	Moved    int
+	Copied   int
 	Failed   int
 	Removed  int
 	Failures []error
@@ -229,11 +234,15 @@ func (s *Service) CancelTransfer(ctx context.Context, userID, id uuid.UUID) erro
 	return s.store.DeleteTransferForOwner(ctx, userID, id)
 }
 
-// RunTransfers moves what's waiting, one file at a time, and deletes old copies that
-// are due. It's the background job's, so it goes through every user's queue.
+// RunTransfers queues the second copies that are wanted, moves and copies what's
+// waiting, one file at a time, and deletes old copies that are due. It's the background
+// job's, so it goes through every user's queue.
 func (s *Service) RunTransfers(ctx context.Context) (TransferRun, error) {
 	var run TransferRun
 	stop := time.Now().Add(transferRunLimit)
+	if err := s.planCopies(ctx); err != nil {
+		return run, err
+	}
 	for {
 		if err := s.finishRemovals(ctx, &run); err != nil {
 			return run, err
@@ -252,9 +261,17 @@ func (s *Service) RunTransfers(ctx context.Context) (TransferRun, error) {
 }
 
 func (s *Service) runTransfer(ctx context.Context, t transferRecord, run *TransferRun) error {
-	err := s.moveFile(ctx, t)
+	var err error
+	if t.Kind == storage.TransferCopy {
+		err = s.makeCopy(ctx, t)
+	} else {
+		err = s.moveFile(ctx, t)
+	}
 	var failure *transferFailure
 	switch {
+	case err == nil && t.Kind == storage.TransferCopy:
+		run.Copied++
+		return nil
 	case err == nil:
 		run.Moved++
 		return nil

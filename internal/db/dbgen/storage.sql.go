@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearCopiesOnConnectionForOwner = `-- name: ClearCopiesOnConnectionForOwner :exec
+UPDATE files
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2
+`
+
+type ClearCopiesOnConnectionForOwnerParams struct {
+	UserID           uuid.UUID
+	CopyConnectionID uuid.NullUUID
+}
+
+// The copies in an account that's going are forgotten. They stay in it, like its files.
+func (q *Queries) ClearCopiesOnConnectionForOwner(ctx context.Context, arg ClearCopiesOnConnectionForOwnerParams) error {
+	_, err := q.db.Exec(ctx, clearCopiesOnConnectionForOwner, arg.UserID, arg.CopyConnectionID)
+	return err
+}
+
 const createConnection = `-- name: CreateConnection :one
 INSERT INTO storage_connections (id, user_id, provider, name, settings, secret_key_id, secret_ciphertext)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -74,6 +91,26 @@ func (q *Queries) DeleteConnectionForOwner(ctx context.Context, arg DeleteConnec
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSharesOfPromotedFilesForOwner = `-- name: DeleteSharesOfPromotedFilesForOwner :exec
+DELETE FROM file_shares
+WHERE file_id IN (
+    SELECT f.id FROM files f
+    WHERE f.user_id = $1 AND f.connection_id = $2 AND f.copy_connection_id IS NOT NULL AND f.copy_object_id IS NOT NULL
+)
+`
+
+type DeleteSharesOfPromotedFilesForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// Before an account goes, a file with a copy elsewhere moves over to its copy, so it
+// stays. Its links are in the account that's going, so Tributary lets go of them.
+func (q *Queries) DeleteSharesOfPromotedFilesForOwner(ctx context.Context, arg DeleteSharesOfPromotedFilesForOwnerParams) error {
+	_, err := q.db.Exec(ctx, deleteSharesOfPromotedFilesForOwner, arg.UserID, arg.ConnectionID)
+	return err
 }
 
 const getConnectionByNameForOwner = `-- name: GetConnectionByNameForOwner :one
@@ -296,6 +333,28 @@ func (q *Queries) ListUnreachableConnections(ctx context.Context) ([]ListUnreach
 		return nil, err
 	}
 	return items, nil
+}
+
+const promoteCopiesFromConnectionForOwner = `-- name: PromoteCopiesFromConnectionForOwner :execrows
+UPDATE files
+SET connection_id = copy_connection_id,
+    object_id = copy_object_id,
+    copy_connection_id = NULL,
+    copy_object_id = NULL
+WHERE user_id = $1 AND connection_id = $2 AND copy_connection_id IS NOT NULL AND copy_object_id IS NOT NULL
+`
+
+type PromoteCopiesFromConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+func (q *Queries) PromoteCopiesFromConnectionForOwner(ctx context.Context, arg PromoteCopiesFromConnectionForOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, promoteCopiesFromConnectionForOwner, arg.UserID, arg.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordConnectionCheck = `-- name: RecordConnectionCheck :exec

@@ -628,6 +628,32 @@ paths:
                 $ref: "#/components/schemas/Folder"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/folders/{id}/keep-copy:
+    put:
+      operationId: setFolderKeepCopy
+      summary: Keep a second copy of everything in a folder, or stop
+      description: >
+        Applies to the files here and in the folders below, including ones added later.
+        Copies are made in the background, each in an account other than the file's own,
+        and copies nothing asks for any more are deleted. Session only.
+      tags: [files]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeepCopy"
+      responses:
+        "200":
+          description: The folder.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/folders/{id}/move:
     post:
       operationId: moveFolder
@@ -826,6 +852,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FileList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/files/{id}/keep-copy:
+    put:
+      operationId: setFileKeepCopy
+      summary: Keep a second copy of a file, or stop
+      description: >
+        The copy is made in the background, in an account other than the file's own. If
+        the file's account fails or loses it, the copy is read instead. Files added from
+        Drive can't have one. Session only.
+      tags: [files]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeepCopy"
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/files/{id}/star:
@@ -1743,9 +1795,13 @@ components:
           nullable: true
     Transfer:
       type: object
-      description: A file moving between accounts.
-      required: [id, file_id, name, size, copied, source_connection_id, target_connection_id, status]
+      description: A file moving between accounts, or a second copy being made.
+      required: [id, file_id, name, size, copied, source_connection_id, target_connection_id, status, kind]
       properties:
+        kind:
+          type: string
+          enum: [move, copy]
+          description: A copy leaves the file where it is.
         id:
           type: string
           format: uuid
@@ -1787,8 +1843,11 @@ components:
           description: Files added from Drive, which stay where they are.
     TransferQueue:
       type: object
-      required: [transfers, waiting, waiting_bytes, failed, removing, accounts]
+      required: [transfers, waiting, waiting_bytes, failed, removing, accounts, uncopied]
       properties:
+        uncopied:
+          type: integer
+          description: Files that want a second copy and don't have one yet.
         transfers:
           type: array
           description: The first hundred, waiting ones first.
@@ -1803,7 +1862,7 @@ components:
           type: integer
         removing:
           type: integer
-          description: Old copies of moved files still to be removed from their accounts.
+          description: Old copies of moved files, and copies nothing wants, still to be removed from their accounts.
         accounts:
           type: array
           items:
@@ -1837,8 +1896,16 @@ components:
           type: string
     File:
       type: object
-      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted]
+      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted, keep_copy, copy_connection_id]
       properties:
+        keep_copy:
+          type: boolean
+          description: This file's own setting. A folder above it can also ask for a copy.
+        copy_connection_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The account holding its second copy, once one is made.
         encrypted:
           type: boolean
           description: The storage account only has encrypted bytes.
@@ -1890,8 +1957,11 @@ components:
             $ref: "#/components/schemas/File"
     Folder:
       type: object
-      required: [id, name, parent_id, encrypted, trashed_at, created_at, updated_at]
+      required: [id, name, parent_id, encrypted, keep_copy, trashed_at, created_at, updated_at]
       properties:
+        keep_copy:
+          type: boolean
+          description: This folder's own setting. A folder above it can also ask for copies.
         encrypted:
           type: boolean
           description: This folder's own setting. A folder above it can also turn encryption on.
@@ -1920,10 +1990,19 @@ components:
       properties:
         encrypted:
           type: boolean
+    KeepCopy:
+      type: object
+      required: [keep_copy]
+      properties:
+        keep_copy:
+          type: boolean
     FolderContents:
       type: object
-      required: [path, folders, files, encrypted]
+      required: [path, folders, files, encrypted, keeps_copies]
       properties:
+        keeps_copies:
+          type: boolean
+          description: Whether files here keep second copies, by this folder or one above it.
         encrypted:
           type: boolean
           description: Whether new files here are encrypted, by this folder or one above it.

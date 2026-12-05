@@ -69,6 +69,8 @@ type syncRun struct {
 	found        listing
 	// leaving is old copies of moved files, which aren't new files however they look.
 	leaving map[string]bool
+	// copies is the second copies the account holds, by object, with their files.
+	copies map[string]uuid.UUID
 	// mapped says which Tributary folder each of the account's folders is.
 	mapped map[string]uuid.UUID
 }
@@ -113,6 +115,12 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	if err != nil {
 		return SyncResult{}, err
 	}
+	// Before listing too, for the same reason. A new copy is recorded in one step with its
+	// transfer ending, and the grace period covers the moment before.
+	copies, err := s.store.CopiesForConnection(ctx, userID, connectionID)
+	if err != nil {
+		return SyncResult{}, err
+	}
 	rows, err := s.store.FolderObjectsForConnection(ctx, userID, connectionID)
 	if err != nil {
 		return SyncResult{}, err
@@ -130,6 +138,7 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 		cutoff:       time.Now().Add(-syncGrace),
 		found:        found,
 		leaving:      leaving,
+		copies:       copies,
 		mapped:       make(map[string]uuid.UUID, len(rows)),
 	}
 	for _, row := range rows {
@@ -145,6 +154,9 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	}
 	if err == nil {
 		err = run.removeGoneFiles(ctx, known, &result)
+	}
+	if err == nil {
+		err = run.removeGoneCopies(ctx)
 	}
 	if err == nil {
 		err = run.removeGoneFolders(ctx, rows)
@@ -224,7 +236,8 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 		}
 	}
 	for id, object := range r.found.files {
-		if _, ok := known[id]; ok || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
+		_, copied := r.copies[id]
+		if _, ok := known[id]; ok || copied || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
 			continue
 		}
 		folder, inside, err := r.place(ctx, object.Parent)
@@ -299,10 +312,34 @@ func (r *syncRun) removeGoneFiles(ctx context.Context, known map[string]fileReco
 	return nil
 }
 
+// removeGoneCopies forgets second copies deleted from the account, so new ones are made.
+func (r *syncRun) removeGoneCopies(ctx context.Context) error {
+	for objectID, fileID := range r.copies {
+		if _, seen := r.found.files[objectID]; seen {
+			continue
+		}
+		exists, err := r.stored.Exists(ctx, objectID)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrProviderFailed, err)
+		}
+		if exists {
+			continue
+		}
+		if err := r.s.store.ForgetFileCopy(ctx, r.userID, fileID, r.connectionID, objectID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // forgetGoneFile removes the record of a file that's gone, and says so, because the
 // record was the only sign it ever existed. Something in the trash was on its way out.
+// A file with a second copy carries on from that instead, which is what the copy is for.
 func (s *Service) forgetGoneFile(ctx context.Context, userID, connectionID uuid.UUID, objectID string, record fileRecord) error {
 	return s.store.InTx(ctx, func(tx *Store) error {
+		if promoted, err := tx.PromoteFileCopy(ctx, userID, record.ID, connectionID, objectID); err != nil || promoted {
+			return err
+		}
 		// By its object, because a file that moved during this sync left this one behind.
 		if err := tx.DeleteFileForObject(ctx, userID, record.ID, connectionID, objectID); err != nil {
 			return err

@@ -125,6 +125,25 @@ func (s *Store) UpdateConnectionForOwner(ctx context.Context, r record) (record,
 	return toRecord(row), nil
 }
 
+// KeepFilesFromCopies runs just before an account is removed. Files in it that have a
+// copy elsewhere become that copy, so they stay, and copies kept in it are forgotten.
+// It returns how many files were kept.
+func (s *Store) KeepFilesFromCopies(ctx context.Context, userID, id uuid.UUID) (int64, error) {
+	err := s.queries.DeleteSharesOfPromotedFilesForOwner(ctx, dbgen.DeleteSharesOfPromotedFilesForOwnerParams{UserID: userID, ConnectionID: id})
+	if err != nil {
+		return 0, fmt.Errorf("let go of links: %w", err)
+	}
+	kept, err := s.queries.PromoteCopiesFromConnectionForOwner(ctx, dbgen.PromoteCopiesFromConnectionForOwnerParams{UserID: userID, ConnectionID: id})
+	if err != nil {
+		return 0, fmt.Errorf("keep files from copies: %w", err)
+	}
+	err = s.queries.ClearCopiesOnConnectionForOwner(ctx, dbgen.ClearCopiesOnConnectionForOwnerParams{UserID: userID, CopyConnectionID: uuid.NullUUID{UUID: id, Valid: true}})
+	if err != nil {
+		return 0, fmt.Errorf("forget copies: %w", err)
+	}
+	return kept, nil
+}
+
 // DeleteConnectionForOwner removes one of a user's connections.
 func (s *Store) DeleteConnectionForOwner(ctx context.Context, userID, id uuid.UUID) error {
 	rows, err := s.queries.DeleteConnectionForOwner(ctx, dbgen.DeleteConnectionForOwnerParams{UserID: userID, ID: id})
@@ -313,18 +332,31 @@ func (s *Store) CreateUploadSession(ctx context.Context, userID, connectionID uu
 
 // CreateFileTransfer queues a file to move, and reports whether it was. A file that's
 // already waiting keeps its place.
-func (s *Store) CreateFileTransfer(ctx context.Context, userID, targetID uuid.UUID, file TransferFile) (bool, error) {
+func (s *Store) CreateFileTransfer(ctx context.Context, userID, targetID uuid.UUID, file TransferFile, kind string) (bool, error) {
 	rows, err := s.queries.CreateFileTransfer(ctx, dbgen.CreateFileTransferParams{
 		UserID:             userID,
 		FileID:             file.ID,
 		SourceConnectionID: file.Source,
 		TargetConnectionID: targetID,
 		Size:               file.Size,
+		Kind:               kind,
 	})
 	if err != nil {
 		return false, fmt.Errorf("create file transfer: %w", err)
 	}
 	return rows > 0, nil
+}
+
+// DeleteCopyTransfers drops copies queued for these files.
+func (s *Store) DeleteCopyTransfers(ctx context.Context, userID uuid.UUID, files []TransferFile) error {
+	ids := make([]uuid.UUID, 0, len(files))
+	for _, file := range files {
+		ids = append(ids, file.ID)
+	}
+	if err := s.queries.DeleteCopyTransfersForFiles(ctx, dbgen.DeleteCopyTransfersForFilesParams{UserID: userID, FileIds: ids}); err != nil {
+		return fmt.Errorf("delete copy transfers: %w", err)
+	}
+	return nil
 }
 
 // SetConnectionDrainingForOwner marks an account as being emptied, or not.

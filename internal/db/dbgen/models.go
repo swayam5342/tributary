@@ -33,25 +33,28 @@ type AuditEvent struct {
 }
 
 type File struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	ConnectionID  uuid.UUID
-	FolderID      uuid.NullUUID
-	ObjectID      string
-	Name          string
-	Size          int64
-	ContentType   string
-	TrashedAt     *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	External      bool
-	StarredAt     *time.Time
-	Checksum      pgtype.Text
-	ContentHash   pgtype.Text
-	CheckedAt     *time.Time
-	Encrypted     bool
-	KeyID         pgtype.Text
-	KeyCiphertext []byte
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	FolderID         uuid.NullUUID
+	ObjectID         string
+	Name             string
+	Size             int64
+	ContentType      string
+	TrashedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	External         bool
+	StarredAt        *time.Time
+	Checksum         pgtype.Text
+	ContentHash      pgtype.Text
+	CheckedAt        *time.Time
+	Encrypted        bool
+	KeyID            pgtype.Text
+	KeyCiphertext    []byte
+	KeepCopy         bool
+	CopyConnectionID uuid.NullUUID
+	CopyObjectID     pgtype.Text
 }
 
 type FileProblem struct {
@@ -87,6 +90,7 @@ type FileTransfer struct {
 	Status             string
 	Failure            string
 	CreatedAt          time.Time
+	Kind               string
 }
 
 type Folder struct {
@@ -98,6 +102,7 @@ type Folder struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Encrypted bool
+	KeepCopy  bool
 }
 
 type FolderObject struct {

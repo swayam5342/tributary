@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/swayam5342/tributary/internal/db/dbgen"
+	"github.com/swayam5342/tributary/internal/storage"
 )
 
 // transferRecord is a queued move, with the owner the job needs to act for them.
@@ -19,6 +20,8 @@ type transferRecord struct {
 	FileID             uuid.UUID
 	SourceConnectionID uuid.UUID
 	TargetConnectionID uuid.UUID
+	// Kind is storage.TransferMove or storage.TransferCopy.
+	Kind string
 }
 
 // pendingRemoval is an old copy still to be deleted.
@@ -45,6 +48,7 @@ func (s *Store) NextTransfer(ctx context.Context) (transferRecord, bool, error) 
 		FileID:             row.FileID,
 		SourceConnectionID: row.SourceConnectionID,
 		TargetConnectionID: row.TargetConnectionID,
+		Kind:               row.Kind,
 	}, true, nil
 }
 
@@ -111,7 +115,8 @@ func (s *Store) FinishTransfer(ctx context.Context, t transferRecord, oldObject,
 		if err != nil {
 			return fmt.Errorf("note old copy: %w", err)
 		}
-		return nil
+		// A second copy in the account the file just moved to is no longer a second copy.
+		return tx.releaseFileCopy(ctx, t.UserID, t.FileID, &t.TargetConnectionID)
 	})
 }
 
@@ -187,7 +192,12 @@ func (s *Store) TransferQueueForOwner(ctx context.Context, userID uuid.UUID) (Tr
 	if err != nil {
 		return TransferQueue{}, fmt.Errorf("count files: %w", err)
 	}
+	uncopied, err := s.CountFilesWithoutCopies(ctx, userID)
+	if err != nil {
+		return TransferQueue{}, err
+	}
 	queue := TransferQueue{
+		Uncopied:     uncopied,
 		Transfers:    make([]Transfer, 0, len(rows)),
 		Waiting:      totals.Waiting,
 		WaitingBytes: totals.WaitingBytes,
@@ -205,6 +215,7 @@ func (s *Store) TransferQueueForOwner(ctx context.Context, userID uuid.UUID) (Tr
 			SourceConnectionID: row.SourceConnectionID,
 			TargetConnectionID: row.TargetConnectionID,
 			Failure:            row.Failure,
+			Copy:               row.Kind == storage.TransferCopy,
 		})
 	}
 	for _, row := range counts {

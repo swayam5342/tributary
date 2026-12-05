@@ -55,9 +55,13 @@ type File struct {
 	// Encrypted means the account only has encrypted bytes, and Tributary holds the key.
 	Encrypted bool
 	Starred   bool
-	TrashedAt *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// KeepCopy is the file's own setting. A folder above it can also ask for a copy.
+	KeepCopy bool
+	// CopyConnectionID is the account with the file's second copy, if it has one.
+	CopyConnectionID *uuid.UUID
+	TrashedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // Folder is a folder as its owner sees it.
@@ -67,18 +71,22 @@ type Folder struct {
 	Name     string
 	// Encrypted is this folder's own setting. See encryptsNewFiles for what it means.
 	Encrypted bool
+	// KeepCopy asks for a copy of every file here and in the folders below.
+	KeepCopy  bool
 	TrashedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
 // Contents is what's in a folder. Path runs from the top level down to it. Encrypted
-// says whether new files here are encrypted, which a folder above can decide.
+// says whether new files here are encrypted, and KeepsCopies whether files here get a
+// second copy. A folder above can decide either.
 type Contents struct {
-	Path      []Folder
-	Folders   []Folder
-	Files     []File
-	Encrypted bool
+	Path        []Folder
+	Folders     []Folder
+	Files       []File
+	Encrypted   bool
+	KeepsCopies bool
 }
 
 // Listing is a set of folders and files, as the trash and search return. In the
@@ -185,7 +193,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, id *uuid.UUID) (Co
 	if err != nil {
 		return Contents{}, err
 	}
-	return Contents{Path: path, Folders: folders, Files: files, Encrypted: encryptsNewFiles(path)}, nil
+	return Contents{Path: path, Folders: folders, Files: files, Encrypted: encryptsNewFiles(path), KeepsCopies: keepsCopies(path)}, nil
 }
 
 // limitedReader fails as soon as a body passes the limit. The size limit has to
@@ -293,13 +301,28 @@ func (s *Service) Get(ctx context.Context, userID, id uuid.UUID) (File, error) {
 	return record.File, nil
 }
 
-// Open streams a file's content, or part of it if rng isn't nil.
+// Open streams a file's content, or part of it if rng isn't nil. If its account fails
+// or has lost it, the second copy is read instead, when there is one.
 func (s *Service) Open(ctx context.Context, userID, id uuid.UUID, rng *provider.ByteRange) (io.ReadCloser, error) {
 	record, err := s.store.FileForOwner(ctx, userID, id)
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.openAccount(ctx, userID, record.ConnectionID)
+	reader, err := s.read(ctx, userID, record.ConnectionID, record, rng)
+	if err == nil || (!errors.Is(err, ErrProviderFailed) && !errors.Is(err, ErrObjectMissing)) {
+		return reader, err
+	}
+	if copied, ok := copyOf(record); ok {
+		if reader, copyErr := s.read(ctx, userID, *record.CopyConnectionID, copied, rng); copyErr == nil {
+			return reader, nil
+		}
+	}
+	return nil, err
+}
+
+// read streams a file from one account.
+func (s *Service) read(ctx context.Context, userID, connectionID uuid.UUID, record fileRecord, rng *provider.ByteRange) (io.ReadCloser, error) {
+	stored, err := s.openAccount(ctx, userID, connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -326,11 +349,25 @@ func (s *Service) Thumbnail(ctx context.Context, userID, id uuid.UUID) (provider
 	if record.Encrypted {
 		return provider.Thumbnail{}, provider.ErrNoThumbnail
 	}
-	stored, err := s.openAccount(ctx, userID, record.ConnectionID)
+	thumbnail, err := s.thumbnail(ctx, userID, record.ConnectionID, record.objectID)
+	if !errors.Is(err, ErrProviderFailed) {
+		return thumbnail, err
+	}
+	if copied, ok := copyOf(record); ok {
+		// The copy's answer stands unless it failed too, since it may just have no picture.
+		if thumbnail, copyErr := s.thumbnail(ctx, userID, *record.CopyConnectionID, copied.objectID); !errors.Is(copyErr, ErrProviderFailed) {
+			return thumbnail, copyErr
+		}
+	}
+	return provider.Thumbnail{}, err
+}
+
+func (s *Service) thumbnail(ctx context.Context, userID, connectionID uuid.UUID, objectID string) (provider.Thumbnail, error) {
+	stored, err := s.openAccount(ctx, userID, connectionID)
 	if err != nil {
 		return provider.Thumbnail{}, err
 	}
-	thumbnail, err := stored.Thumbnail(ctx, record.objectID)
+	thumbnail, err := stored.Thumbnail(ctx, objectID)
 	if errors.Is(err, provider.ErrNoThumbnail) || errors.Is(err, provider.ErrObjectNotFound) {
 		return provider.Thumbnail{}, provider.ErrNoThumbnail
 	}
@@ -488,6 +525,10 @@ func (s *Service) destroy(ctx context.Context, userID uuid.UUID, record fileReco
 		}
 	}
 	return s.store.InTx(ctx, func(tx *Store) error {
+		// Its second copy goes too, noted first so it's never left behind unrecorded.
+		if err := tx.releaseFileCopy(ctx, userID, record.ID, nil); err != nil {
+			return err
+		}
 		if err := tx.DeleteFileForOwner(ctx, userID, record.ID); err != nil {
 			return err
 		}

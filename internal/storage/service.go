@@ -310,7 +310,8 @@ func (s *Service) Test(ctx context.Context, userID, id uuid.UUID) error {
 }
 
 // Delete removes a connection and forgets its credentials. It doesn't touch the
-// account's files, which belong to the user wherever they are.
+// account's files, which belong to the user wherever they are. Files with a copy in
+// another account carry on from the copy, which is how losing an account is survived.
 func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID, ip string) error {
 	links, err := s.store.CountSharesForConnection(ctx, userID, id)
 	if err != nil {
@@ -328,6 +329,10 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID, ip string) e
 		}
 	}
 	return s.store.InTx(ctx, func(tx *Store) error {
+		kept, err := tx.KeepFilesFromCopies(ctx, userID, id)
+		if err != nil {
+			return err
+		}
 		if err := tx.DeleteConnectionForOwner(ctx, userID, id); err != nil {
 			return err
 		}
@@ -335,7 +340,7 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID, ip string) e
 			ActorID:  userID,
 			Action:   audit.ActionStorageRemoved,
 			IP:       ip,
-			Metadata: map[string]any{"connection_id": id, "links_left": links},
+			Metadata: map[string]any{"connection_id": id, "links_left": links, "kept_from_copies": kept},
 		})
 	})
 }

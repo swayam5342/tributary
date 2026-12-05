@@ -146,6 +146,8 @@ export interface components {
       source_connection_id: string;
       target_connection_id: string;
       status: "waiting" | "failed";
+      /** A copy leaves the file where it is. */
+      kind: "move" | "copy";
       /** Why it failed, safe to show. */
       failure?: string;
     };
@@ -162,9 +164,11 @@ export interface components {
       waiting: number;
       waiting_bytes: number;
       failed: number;
-      /** Old copies of moved files still to be removed from their accounts. */
+      /** Old copies of moved files, and copies nothing wants, still to be removed from their accounts. */
       removing: number;
       accounts: components["schemas"]["AccountFiles"][];
+      /** Files that want a second copy and don't have one yet. */
+      uncopied: number;
     };
     NewTransfers: {
       file_ids: string[];
@@ -331,6 +335,10 @@ export interface components {
       preview: "image" | "video" | "pdf" | "text" | "none";
       /** The storage account only has encrypted bytes. */
       encrypted: boolean;
+      /** This file's own setting. A folder above it can also ask for a copy. */
+      keep_copy: boolean;
+      /** The account holding its second copy, once one is made. */
+      copy_connection_id: string | null;
       connection_id: string;
       folder_id: string | null;
       starred: boolean;
@@ -347,6 +355,8 @@ export interface components {
       parent_id: string | null;
       /** This folder's own setting. A folder above it can also turn encryption on. */
       encrypted: boolean;
+      /** This folder's own setting. A folder above it can also ask for copies. */
+      keep_copy: boolean;
       trashed_at: string | null;
       created_at: string;
       updated_at: string;
@@ -358,6 +368,8 @@ export interface components {
       files: components["schemas"]["File"][];
       /** Whether new files here are encrypted, by this folder or one above it. */
       encrypted: boolean;
+      /** Whether files here keep second copies, by this folder or one above it. */
+      keeps_copies: boolean;
     };
     Trash: {
       folders: components["schemas"]["Folder"][];
@@ -617,6 +629,9 @@ export interface paths {
   "/api/v1/folders/{id}/encryption": {
     put: IdJsonOperation<{ encrypted: boolean }, { 200: JsonBody<Schemas["Folder"]> }>;
   };
+  "/api/v1/folders/{id}/keep-copy": {
+    put: IdJsonOperation<{ keep_copy: boolean }, { 200: JsonBody<Schemas["Folder"]> }>;
+  };
   "/api/v1/folders/{id}/move": {
     post: IdJsonOperation<Schemas["MoveFolderInput"], { 200: JsonBody<Schemas["Folder"]> }>;
   };
@@ -721,6 +736,9 @@ export interface paths {
   };
   "/api/v1/file-checks/problems/{id}": {
     delete: PathOperation;
+  };
+  "/api/v1/files/{id}/keep-copy": {
+    put: IdJsonOperation<{ keep_copy: boolean }, { 200: JsonBody<Schemas["File"]> }>;
   };
   "/api/v1/files/{id}/star": {
     put: PathOperation;

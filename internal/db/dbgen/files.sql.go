@@ -16,7 +16,7 @@ import (
 const createFile = `-- name: CreateFile :one
 INSERT INTO files (id, user_id, connection_id, folder_id, object_id, name, size, content_type, checksum, content_hash, encrypted, key_id, key_ciphertext)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $11::text, $12::text, $9, $13::text, $10)
-RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 `
 
 type CreateFileParams struct {
@@ -72,6 +72,9 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.Encrypted,
 		&i.KeyID,
 		&i.KeyCiphertext,
+		&i.KeepCopy,
+		&i.CopyConnectionID,
+		&i.CopyObjectID,
 	)
 	return i, err
 }
@@ -79,7 +82,7 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 const createFolder = `-- name: CreateFolder :one
 INSERT INTO folders (user_id, parent_id, name)
 VALUES ($1, $3::uuid, $2)
-RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 `
 
 type CreateFolderParams struct {
@@ -100,6 +103,7 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Encrypted,
+		&i.KeepCopy,
 	)
 	return i, err
 }
@@ -166,7 +170,7 @@ func (q *Queries) DeleteFolderForOwner(ctx context.Context, arg DeleteFolderForO
 }
 
 const getFileForOwner = `-- name: GetFileForOwner :one
-SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext FROM files WHERE user_id = $1 AND id = $2
+SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id FROM files WHERE user_id = $1 AND id = $2
 `
 
 type GetFileForOwnerParams struct {
@@ -197,6 +201,9 @@ func (q *Queries) GetFileForOwner(ctx context.Context, arg GetFileForOwnerParams
 		&i.Encrypted,
 		&i.KeyID,
 		&i.KeyCiphertext,
+		&i.KeepCopy,
+		&i.CopyConnectionID,
+		&i.CopyObjectID,
 	)
 	return i, err
 }
@@ -228,7 +235,7 @@ func (q *Queries) GetFileUsageForOwner(ctx context.Context, userID uuid.UUID) (G
 }
 
 const getFolderForOwner = `-- name: GetFolderForOwner :one
-SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted FROM folders WHERE user_id = $1 AND id = $2
+SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy FROM folders WHERE user_id = $1 AND id = $2
 `
 
 type GetFolderForOwnerParams struct {
@@ -248,6 +255,7 @@ func (q *Queries) GetFolderForOwner(ctx context.Context, arg GetFolderForOwnerPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Encrypted,
+		&i.KeepCopy,
 	)
 	return i, err
 }
@@ -299,7 +307,7 @@ func (q *Queries) ImportFile(ctx context.Context, arg ImportFileParams) (int64, 
 }
 
 const listFilesInFolderForOwner = `-- name: ListFilesInFolderForOwner :many
-SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 FROM files
 WHERE user_id = $1
   AND folder_id IS NOT DISTINCT FROM $2::uuid
@@ -341,6 +349,9 @@ func (q *Queries) ListFilesInFolderForOwner(ctx context.Context, arg ListFilesIn
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -359,7 +370,7 @@ WITH RECURSIVE tree AS (
     UNION
     SELECT c.id FROM folders c JOIN tree ON c.parent_id = tree.id WHERE c.user_id = $1
 )
-SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id
 FROM files
 JOIN tree ON files.folder_id = tree.id
 WHERE files.user_id = $1
@@ -400,6 +411,9 @@ func (q *Queries) ListFilesUnderFolderForOwner(ctx context.Context, arg ListFile
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -413,16 +427,16 @@ func (q *Queries) ListFilesUnderFolderForOwner(ctx context.Context, arg ListFile
 
 const listFolderPathForOwner = `-- name: ListFolderPathForOwner :many
 WITH RECURSIVE path AS (
-    SELECT f.id, f.user_id, f.parent_id, f.name, f.trashed_at, f.created_at, f.updated_at, f.encrypted, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    SELECT f.id, f.user_id, f.parent_id, f.name, f.trashed_at, f.created_at, f.updated_at, f.encrypted, f.keep_copy, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
     UNION ALL
-    SELECT p.id, p.user_id, p.parent_id, p.name, p.trashed_at, p.created_at, p.updated_at, p.encrypted, path.depth + 1
+    SELECT p.id, p.user_id, p.parent_id, p.name, p.trashed_at, p.created_at, p.updated_at, p.encrypted, p.keep_copy, path.depth + 1
     FROM folders p
     JOIN path ON p.id = path.parent_id
     WHERE p.user_id = $1
       -- The depth changes every row, so only a limit can end a walk round a loop.
       AND path.depth < 1000
 )
-SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 FROM path
 ORDER BY depth
 `
@@ -441,6 +455,7 @@ type ListFolderPathForOwnerRow struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Encrypted bool
+	KeepCopy  bool
 }
 
 // A folder and its ancestors, nearest first.
@@ -462,6 +477,7 @@ func (q *Queries) ListFolderPathForOwner(ctx context.Context, arg ListFolderPath
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Encrypted,
+			&i.KeepCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -474,7 +490,7 @@ func (q *Queries) ListFolderPathForOwner(ctx context.Context, arg ListFolderPath
 }
 
 const listFoldersInFolderForOwner = `-- name: ListFoldersInFolderForOwner :many
-SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 FROM folders
 WHERE user_id = $1
   AND parent_id IS NOT DISTINCT FROM $2::uuid
@@ -505,6 +521,7 @@ func (q *Queries) ListFoldersInFolderForOwner(ctx context.Context, arg ListFolde
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Encrypted,
+			&i.KeepCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -517,7 +534,7 @@ func (q *Queries) ListFoldersInFolderForOwner(ctx context.Context, arg ListFolde
 }
 
 const listObjectsForConnection = `-- name: ListObjectsForConnection :many
-SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 FROM files
 WHERE user_id = $1 AND connection_id = $2
 `
@@ -556,6 +573,9 @@ func (q *Queries) ListObjectsForConnection(ctx context.Context, arg ListObjectsF
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -573,7 +593,7 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
 )
-SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id
 FROM files
 WHERE files.user_id = $1
   AND files.trashed_at IS NULL
@@ -612,6 +632,9 @@ func (q *Queries) ListRecentFilesForOwner(ctx context.Context, userID uuid.UUID)
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -629,7 +652,7 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
 )
-SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id
 FROM files
 WHERE files.user_id = $1
   AND files.starred_at IS NOT NULL
@@ -669,6 +692,9 @@ func (q *Queries) ListStarredFilesForOwner(ctx context.Context, userID uuid.UUID
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -681,7 +707,7 @@ func (q *Queries) ListStarredFilesForOwner(ctx context.Context, userID uuid.UUID
 }
 
 const listTrashedFilesForOwner = `-- name: ListTrashedFilesForOwner :many
-SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+SELECT id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 FROM files
 WHERE user_id = $1 AND trashed_at IS NOT NULL
 ORDER BY trashed_at DESC, id
@@ -716,6 +742,9 @@ func (q *Queries) ListTrashedFilesForOwner(ctx context.Context, userID uuid.UUID
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -728,7 +757,7 @@ func (q *Queries) ListTrashedFilesForOwner(ctx context.Context, userID uuid.UUID
 }
 
 const listTrashedFoldersForOwner = `-- name: ListTrashedFoldersForOwner :many
-SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 FROM folders
 WHERE user_id = $1 AND trashed_at IS NOT NULL
 ORDER BY trashed_at DESC, id
@@ -752,6 +781,7 @@ func (q *Queries) ListTrashedFoldersForOwner(ctx context.Context, userID uuid.UU
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Encrypted,
+			&i.KeepCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -777,7 +807,7 @@ const moveFileForOwner = `-- name: MoveFileForOwner :one
 UPDATE files
 SET folder_id = $3::uuid, updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 `
 
 type MoveFileForOwnerParams struct {
@@ -809,6 +839,9 @@ func (q *Queries) MoveFileForOwner(ctx context.Context, arg MoveFileForOwnerPara
 		&i.Encrypted,
 		&i.KeyID,
 		&i.KeyCiphertext,
+		&i.KeepCopy,
+		&i.CopyConnectionID,
+		&i.CopyObjectID,
 	)
 	return i, err
 }
@@ -817,7 +850,7 @@ const moveFolderForOwner = `-- name: MoveFolderForOwner :one
 UPDATE folders
 SET parent_id = $3::uuid, updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 `
 
 type MoveFolderForOwnerParams struct {
@@ -838,6 +871,7 @@ func (q *Queries) MoveFolderForOwner(ctx context.Context, arg MoveFolderForOwner
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Encrypted,
+		&i.KeepCopy,
 	)
 	return i, err
 }
@@ -846,7 +880,7 @@ const renameFileForOwner = `-- name: RenameFileForOwner :one
 UPDATE files
 SET name = $3, updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext
+RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
 `
 
 type RenameFileForOwnerParams struct {
@@ -878,6 +912,9 @@ func (q *Queries) RenameFileForOwner(ctx context.Context, arg RenameFileForOwner
 		&i.Encrypted,
 		&i.KeyID,
 		&i.KeyCiphertext,
+		&i.KeepCopy,
+		&i.CopyConnectionID,
+		&i.CopyObjectID,
 	)
 	return i, err
 }
@@ -886,7 +923,7 @@ const renameFolderForOwner = `-- name: RenameFolderForOwner :one
 UPDATE folders
 SET name = $3, updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 `
 
 type RenameFolderForOwnerParams struct {
@@ -907,6 +944,7 @@ func (q *Queries) RenameFolderForOwner(ctx context.Context, arg RenameFolderForO
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Encrypted,
+		&i.KeepCopy,
 	)
 	return i, err
 }
@@ -923,7 +961,7 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN inside ON c.parent_id = inside.id WHERE c.user_id = $1
 )
-SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id
 FROM files
 WHERE files.user_id = $1
   AND files.trashed_at IS NULL
@@ -1018,6 +1056,9 @@ func (q *Queries) SearchFilesForOwner(ctx context.Context, arg SearchFilesForOwn
 			&i.Encrypted,
 			&i.KeyID,
 			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -1035,7 +1076,7 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
 )
-SELECT folders.id, folders.user_id, folders.parent_id, folders.name, folders.trashed_at, folders.created_at, folders.updated_at, folders.encrypted
+SELECT folders.id, folders.user_id, folders.parent_id, folders.name, folders.trashed_at, folders.created_at, folders.updated_at, folders.encrypted, folders.keep_copy
 FROM folders
 WHERE folders.user_id = $1
   AND folders.id NOT IN (SELECT id FROM hidden)
@@ -1070,6 +1111,7 @@ func (q *Queries) SearchFoldersForOwner(ctx context.Context, arg SearchFoldersFo
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Encrypted,
+			&i.KeepCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -1126,7 +1168,7 @@ const setFolderEncryptedForOwner = `-- name: SetFolderEncryptedForOwner :one
 UPDATE folders
 SET encrypted = $3, updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+RETURNING id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 `
 
 type SetFolderEncryptedForOwnerParams struct {
@@ -1147,6 +1189,7 @@ func (q *Queries) SetFolderEncryptedForOwner(ctx context.Context, arg SetFolderE
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Encrypted,
+		&i.KeepCopy,
 	)
 	return i, err
 }

@@ -193,11 +193,22 @@ type TransferFile struct {
 
 // TransferRequest is a set of files to move. Target picks the account; left nil, they
 // spread across the others. Drain marks an account as being emptied, along with them.
+//
+// Copy asks for second copies instead, each in an account other than the file's own.
+// Copies are planned in the background, so what doesn't fit now waits for the next try
+// rather than refusing the rest.
 type TransferRequest struct {
 	Target *uuid.UUID
 	Drain  *uuid.UUID
+	Copy   bool
 	Files  []TransferFile
 }
+
+// Kinds of transfer, as stored.
+const (
+	TransferMove = "move"
+	TransferCopy = "copy"
+)
 
 // ReserveTransfers chooses where each file goes and holds the space, or refuses the
 // lot. A half-emptied account helps nobody, so it's better to find out now than to
@@ -210,10 +221,21 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 			return 0, err
 		}
 	}
+	kind := TransferMove
+	if request.Copy {
+		kind = TransferCopy
+	}
 	queued := 0
 	err := s.store.InTx(ctx, func(tx *Store) error {
 		if err := tx.LockUploadReservations(ctx, userID); err != nil {
 			return err
+		}
+		// A move takes the place of a copy waiting for the same file, under the same
+		// lock the planner takes, so the two can't cross.
+		if !request.Copy {
+			if err := tx.DeleteCopyTransfers(ctx, userID, request.Files); err != nil {
+				return err
+			}
 		}
 		reserved, err := tx.ReservedBytes(ctx, userID)
 		if err != nil {
@@ -226,10 +248,13 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 		})
 		for _, file := range files {
 			target, err := place(counted, file)
+			if request.Copy && (errors.Is(err, ErrStorageFull) || errors.Is(err, ErrNoOtherAccount)) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
-			added, err := tx.CreateFileTransfer(ctx, userID, target, file)
+			added, err := tx.CreateFileTransfer(ctx, userID, target, file, kind)
 			if err != nil {
 				return err
 			}

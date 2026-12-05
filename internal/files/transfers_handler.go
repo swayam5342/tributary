@@ -29,6 +29,10 @@ func toAPITransfer(t Transfer) apigen.Transfer {
 		SourceConnectionId: t.SourceConnectionID,
 		TargetConnectionId: t.TargetConnectionID,
 		Status:             apigen.Waiting,
+		Kind:               apigen.Move,
+	}
+	if t.Copy {
+		transfer.Kind = apigen.Copy
 	}
 	if t.Failure != "" {
 		message := transferMessages[t.Failure]
@@ -55,6 +59,7 @@ func (h *Handler) ListTransfers(w http.ResponseWriter, r *http.Request) {
 		WaitingBytes: queue.WaitingBytes,
 		Failed:       int(queue.Failed),
 		Removing:     int(queue.Removing),
+		Uncopied:     int(queue.Uncopied),
 		Accounts:     make([]apigen.AccountFiles, 0, len(queue.Accounts)),
 	}
 	for _, transfer := range queue.Transfers {

@@ -1,11 +1,12 @@
 -- A file already waiting keeps its place. One that failed starts again.
 -- name: CreateFileTransfer :execrows
-INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, kind)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (file_id) DO UPDATE
 SET source_connection_id = EXCLUDED.source_connection_id,
     target_connection_id = EXCLUDED.target_connection_id,
     size = EXCLUDED.size,
+    kind = EXCLUDED.kind,
     copied = 0,
     status = 'waiting',
     failure = ''
@@ -36,7 +37,12 @@ DELETE FROM file_transfers WHERE id = $1;
 DELETE FROM file_transfers WHERE user_id = $1 AND id = $2;
 
 -- name: DeleteFileTransfersFromConnectionForOwner :execrows
-DELETE FROM file_transfers WHERE user_id = $1 AND source_connection_id = $2;
+DELETE FROM file_transfers WHERE user_id = $1 AND source_connection_id = $2 AND kind = 'move';
+
+-- A move takes the place of a copy waiting for the same file. The copy is planned again
+-- once the file has moved.
+-- name: DeleteCopyTransfersForFiles :exec
+DELETE FROM file_transfers WHERE user_id = $1 AND kind = 'copy' AND file_id = ANY(sqlc.arg('file_ids')::uuid[]);
 
 -- name: RetryFileTransfersForOwner :execrows
 UPDATE file_transfers
@@ -52,10 +58,10 @@ ORDER BY t.status DESC, t.created_at, t.id
 LIMIT 100;
 
 -- name: ListWaitingTransferFilesForOwner :many
-SELECT file_id FROM file_transfers WHERE user_id = $1 AND status = 'waiting';
+SELECT file_id FROM file_transfers WHERE user_id = $1 AND status = 'waiting' AND kind = 'move';
 
 -- name: IsFileWaitingToMoveForOwner :one
-SELECT EXISTS (SELECT 1 FROM file_transfers WHERE user_id = $1 AND file_id = $2 AND status = 'waiting');
+SELECT EXISTS (SELECT 1 FROM file_transfers WHERE user_id = $1 AND file_id = $2 AND status = 'waiting' AND kind = 'move');
 
 -- name: GetFileTransferTotalsForOwner :one
 SELECT count(*) FILTER (WHERE status = 'waiting') AS waiting,
@@ -99,4 +105,8 @@ SELECT count(*) FROM pending_removals WHERE user_id = $1;
 
 -- A last look before a delete that can't be undone.
 -- name: IsObjectRecorded :one
-SELECT EXISTS (SELECT 1 FROM files WHERE connection_id = $1 AND object_id = $2);
+SELECT EXISTS (
+    SELECT 1 FROM files
+    WHERE (connection_id = $1 AND object_id = $2)
+       OR (copy_connection_id = $1 AND copy_object_id = $2)
+);

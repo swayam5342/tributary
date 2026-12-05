@@ -28,6 +28,29 @@ SET settings = $3,
 WHERE user_id = $1 AND id = $2
 RETURNING *;
 
+-- Before an account goes, a file with a copy elsewhere moves over to its copy, so it
+-- stays. Its links are in the account that's going, so Tributary lets go of them.
+-- name: DeleteSharesOfPromotedFilesForOwner :exec
+DELETE FROM file_shares
+WHERE file_id IN (
+    SELECT f.id FROM files f
+    WHERE f.user_id = $1 AND f.connection_id = $2 AND f.copy_connection_id IS NOT NULL AND f.copy_object_id IS NOT NULL
+);
+
+-- name: PromoteCopiesFromConnectionForOwner :execrows
+UPDATE files
+SET connection_id = copy_connection_id,
+    object_id = copy_object_id,
+    copy_connection_id = NULL,
+    copy_object_id = NULL
+WHERE user_id = $1 AND connection_id = $2 AND copy_connection_id IS NOT NULL AND copy_object_id IS NOT NULL;
+
+-- The copies in an account that's going are forgotten. They stay in it, like its files.
+-- name: ClearCopiesOnConnectionForOwner :exec
+UPDATE files
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2;
+
 -- name: DeleteConnectionForOwner :execrows
 DELETE FROM storage_connections
 WHERE user_id = $1 AND id = $2;

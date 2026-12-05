@@ -81,7 +81,7 @@ WITH RECURSIVE path AS (
       -- The depth changes every row, so only a limit can end a walk round a loop.
       AND path.depth < 1000
 )
-SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted
+SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 FROM path
 ORDER BY depth;
 
