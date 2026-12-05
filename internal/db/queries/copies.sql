@@ -19,6 +19,7 @@ SELECT f.id, f.user_id, f.connection_id, f.size
 FROM files f
 LEFT JOIN storage_connections cc ON cc.id = f.copy_connection_id
 WHERE NOT f.external
+  AND f.parts = 0
   AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
   AND (f.copy_connection_id IS NULL OR f.copy_connection_id = f.connection_id OR cc.draining)
   AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
@@ -35,6 +36,7 @@ SELECT count(*)
 FROM files f
 WHERE f.user_id = $1
   AND NOT f.external
+  AND f.parts = 0
   AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
   AND f.copy_connection_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id);

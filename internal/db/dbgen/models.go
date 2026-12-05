@@ -55,6 +55,19 @@ type File struct {
 	KeepCopy         bool
 	CopyConnectionID uuid.NullUUID
 	CopyObjectID     pgtype.Text
+	Parts            int32
+	SplitID          uuid.NullUUID
+}
+
+type FilePart struct {
+	FileID       uuid.UUID
+	PartIndex    int32
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+	ObjectID     string
+	StartOffset  int64
+	Size         int64
+	Checksum     string
 }
 
 type FileProblem struct {
@@ -91,6 +104,7 @@ type FileTransfer struct {
 	Failure            string
 	CreatedAt          time.Time
 	Kind               string
+	PartIndex          int32
 }
 
 type Folder struct {
@@ -166,6 +180,22 @@ type StorageConnection struct {
 	Draining         bool
 }
 
+type StrayPart struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+	ObjectID     string
+	SplitID      uuid.UUID
+	PartIndex    int32
+	PartCount    int32
+	StartOffset  int64
+	Size         int64
+	TotalSize    int64
+	Name         string
+	ContentType  string
+	Checksum     string
+	FolderID     uuid.NullUUID
+}
+
 type TwoFactor struct {
 	UserID           uuid.UUID
 	KeyID            string
@@ -173,6 +203,20 @@ type TwoFactor struct {
 	ConfirmedAt      *time.Time
 	LastStep         int64
 	CreatedAt        time.Time
+}
+
+type UploadPart struct {
+	ID               uuid.UUID
+	UploadID         uuid.UUID
+	PartIndex        int32
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	StartOffset      int64
+	Size             int64
+	SecretKeyID      pgtype.Text
+	SecretCiphertext []byte
+	ObjectID         pgtype.Text
+	Checksum         string
 }
 
 type UploadRouting struct {
@@ -201,6 +245,7 @@ type UploadSession struct {
 	KeyID            pgtype.Text
 	KeyCiphertext    []byte
 	HashState        []byte
+	Parts            int32
 }
 
 type User struct {

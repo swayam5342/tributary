@@ -450,6 +450,9 @@ type File struct {
 	KeepCopy bool   `json:"keep_copy"`
 	Name     string `json:"name"`
 
+	// Parts How many parts the file is split into, each in one account, or 0 if it's stored whole in connection_id. A split file has no thumbnail, Google link, second copy or move.
+	Parts int `json:"parts"`
+
 	// Preview How the file can be shown, if at all. Text is read and shown as text by the app: it's never served inline.
 	Preview   FilePreview `json:"preview"`
 	Size      int64       `json:"size"`
@@ -768,6 +771,9 @@ type Settings struct {
 
 	// MaxUploadBytes The largest file anyone can upload.
 	MaxUploadBytes int64 `json:"max_upload_bytes"`
+
+	// SplitFilesEnabled Whether a file no one account has room for can be split across accounts. Off until the admin says, because a split file is lost if any one of its accounts is.
+	SplitFilesEnabled bool `json:"split_files_enabled"`
 }
 
 // SettingsUpdate Only the fields present are changed.
@@ -777,6 +783,7 @@ type SettingsUpdate struct {
 	FileChecksEnabled   *bool  `json:"file_checks_enabled,omitempty"`
 	GoogleLinksEnabled  *bool  `json:"google_links_enabled,omitempty"`
 	MaxUploadBytes      *int64 `json:"max_upload_bytes,omitempty"`
+	SplitFilesEnabled   *bool  `json:"split_files_enabled,omitempty"`
 }
 
 // Share A public Google link on one file.

@@ -71,6 +71,11 @@ type syncRun struct {
 	leaving map[string]bool
 	// copies is the second copies the account holds, by object, with their files.
 	copies map[string]uuid.UUID
+	// parts is the parts of split files the account holds, by object, but not first
+	// parts, which are their files' own objects and in the known records.
+	parts map[string]partOnConnection
+	// strays is parts found here with no record, waiting for the rest of their files.
+	strays []strayPart
 	// mapped says which Tributary folder each of the account's folders is.
 	mapped map[string]uuid.UUID
 }
@@ -121,6 +126,10 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	if err != nil {
 		return SyncResult{}, err
 	}
+	parts, err := s.store.PartsOnConnectionForOwner(ctx, userID, connectionID)
+	if err != nil {
+		return SyncResult{}, err
+	}
 	rows, err := s.store.FolderObjectsForConnection(ctx, userID, connectionID)
 	if err != nil {
 		return SyncResult{}, err
@@ -139,11 +148,17 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 		found:        found,
 		leaving:      leaving,
 		copies:       copies,
+		parts:        make(map[string]partOnConnection, len(parts)),
 		mapped:       make(map[string]uuid.UUID, len(rows)),
 	}
 	for _, row := range rows {
 		if row.objectID != "" {
 			run.mapped[row.objectID] = row.folderID
+		}
+	}
+	for _, part := range parts {
+		if part.index > 0 {
+			run.parts[part.objectID] = part
 		}
 	}
 
@@ -154,6 +169,9 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	}
 	if err == nil {
 		err = run.removeGoneFiles(ctx, known, &result)
+	}
+	if err == nil {
+		err = run.removeGoneParts(ctx, &result)
 	}
 	if err == nil {
 		err = run.removeGoneCopies(ctx)
@@ -237,7 +255,8 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 	}
 	for id, object := range r.found.files {
 		_, copied := r.copies[id]
-		if _, ok := known[id]; ok || copied || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
+		_, parted := r.parts[id]
+		if _, ok := known[id]; ok || copied || parted || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
 			continue
 		}
 		folder, inside, err := r.place(ctx, object.Parent)
@@ -248,6 +267,11 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 		if !inside {
 			continue
 		}
+		// A part is no file on its own. It waits for the others, which may be elsewhere.
+		if info, ok := parsePartTag(object.Properties); ok {
+			r.strays = append(r.strays, strayPart{connectionID: r.connectionID, objectID: id, info: info, size: object.Size, name: object.Name, contentType: object.ContentType, checksum: object.Checksum, folderID: folder})
+			continue
+		}
 		added, err := r.importFile(ctx, object, folder)
 		if err != nil {
 			return err
@@ -256,7 +280,12 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 			result.Added++
 		}
 	}
-	return nil
+	if err := r.s.store.ReplaceStrayParts(ctx, r.userID, r.connectionID, r.strays); err != nil {
+		return err
+	}
+	assembled, err := r.s.assembleStrays(ctx, r.userID)
+	result.Added += assembled
+	return err
 }
 
 // importFile adds a file found in the account. An encrypted one says what it really is in

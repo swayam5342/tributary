@@ -315,6 +315,8 @@ export interface components {
       file_check_every_hours: number;
       /** How much one run can read. Bigger files aren't checked. */
       file_check_limit_mb: number;
+      /** Whether a file no one account has room for can be split across accounts. */
+      split_files_enabled: boolean;
     };
     /** Only the fields present are changed. */
     SettingsUpdate: {
@@ -323,6 +325,7 @@ export interface components {
       file_checks_enabled?: boolean;
       file_check_every_hours?: number;
       file_check_limit_mb?: number;
+      split_files_enabled?: boolean;
     };
     File: {
       id: string;
@@ -339,6 +342,8 @@ export interface components {
       keep_copy: boolean;
       /** The account holding its second copy, once one is made. */
       copy_connection_id: string | null;
+      /** How many parts it's split into, each in one account, or 0 if it's whole in connection_id. */
+      parts: number;
       connection_id: string;
       folder_id: string | null;
       starred: boolean;

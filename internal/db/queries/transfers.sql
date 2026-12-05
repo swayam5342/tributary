@@ -1,8 +1,8 @@
 -- A file already waiting keeps its place. One that failed starts again.
 -- name: CreateFileTransfer :execrows
-INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, kind)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (file_id) DO UPDATE
+INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, kind, part_index)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (file_id, part_index) DO UPDATE
 SET source_connection_id = EXCLUDED.source_connection_id,
     target_connection_id = EXCLUDED.target_connection_id,
     size = EXCLUDED.size,
@@ -70,13 +70,17 @@ SELECT count(*) FILTER (WHERE status = 'waiting') AS waiting,
 FROM file_transfers
 WHERE user_id = $1;
 
+-- A part of a split file counts as a file in the account it's in.
 -- name: ListConnectionFileCountsForOwner :many
-SELECT connection_id,
-       count(*) FILTER (WHERE NOT external) AS files,
-       count(*) FILTER (WHERE external) AS external_files
-FROM files
-WHERE user_id = $1
-GROUP BY connection_id;
+SELECT held.connection_id,
+       count(*) FILTER (WHERE NOT held.external) AS files,
+       count(*) FILTER (WHERE held.external) AS external_files
+FROM (
+    SELECT f.connection_id, f.external FROM files f WHERE f.user_id = $1
+    UNION ALL
+    SELECT p.connection_id, false FROM file_parts p WHERE p.user_id = $1 AND p.part_index > 0
+) held
+GROUP BY held.connection_id;
 
 -- name: CreatePendingRemoval :exec
 INSERT INTO pending_removals (user_id, connection_id, object_id)
@@ -106,7 +110,9 @@ SELECT count(*) FROM pending_removals WHERE user_id = $1;
 -- A last look before a delete that can't be undone.
 -- name: IsObjectRecorded :one
 SELECT EXISTS (
-    SELECT 1 FROM files
-    WHERE (connection_id = $1 AND object_id = $2)
-       OR (copy_connection_id = $1 AND copy_object_id = $2)
+    SELECT 1 FROM files f
+    WHERE (f.connection_id = sqlc.arg(connection_id)::uuid AND f.object_id = sqlc.arg(object_id)::text)
+       OR (f.copy_connection_id = sqlc.arg(connection_id)::uuid AND f.copy_object_id = sqlc.arg(object_id)::text)
+) OR EXISTS (
+    SELECT 1 FROM file_parts p WHERE p.connection_id = sqlc.arg(connection_id)::uuid AND p.object_id = sqlc.arg(object_id)::text
 );

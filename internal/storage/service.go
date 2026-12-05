@@ -89,11 +89,19 @@ type Service struct {
 	openDrive OpenDrive
 	driveAuth DriveAuth
 	picker    PickerConfig
+	// How split files are cut, which tests make small.
+	partAlign, minPart int64
 }
 
 // NewService returns a Service.
 func NewService(d Deps) *Service {
-	return &Service{store: d.Store, keyring: d.Keyring, openDrive: d.OpenDrive, driveAuth: d.DriveAuth, picker: d.Picker}
+	return &Service{store: d.Store, keyring: d.Keyring, openDrive: d.OpenDrive, driveAuth: d.DriveAuth, picker: d.Picker, partAlign: splitAlign, minPart: minPartBytes}
+}
+
+// SetPartSizes changes what parts of a split file are a multiple of and how small one
+// can be, so tests can split small files. align must stay a multiple of 256 KiB.
+func (s *Service) SetPartSizes(align, minimum int64) {
+	s.partAlign, s.minPart = align, minimum
 }
 
 // DriveEnabled reports whether Google Drive can be connected.
@@ -333,6 +341,10 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID, ip string) e
 		if err != nil {
 			return err
 		}
+		split, err := tx.DeleteSplitFilesOnConnection(ctx, userID, id)
+		if err != nil {
+			return err
+		}
 		if err := tx.DeleteConnectionForOwner(ctx, userID, id); err != nil {
 			return err
 		}
@@ -340,7 +352,7 @@ func (s *Service) Delete(ctx context.Context, userID, id uuid.UUID, ip string) e
 			ActorID:  userID,
 			Action:   audit.ActionStorageRemoved,
 			IP:       ip,
-			Metadata: map[string]any{"connection_id": id, "links_left": links, "kept_from_copies": kept},
+			Metadata: map[string]any{"connection_id": id, "links_left": links, "kept_from_copies": kept, "split_files_removed": split},
 		})
 	})
 }

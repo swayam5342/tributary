@@ -27,6 +27,10 @@ func (s *Service) SetFileKeepCopy(ctx context.Context, userID, id uuid.UUID, kee
 	if record.External && keep {
 		return File{}, ErrExternalFile
 	}
+	// shortcut: split files can't keep copies yet; copying them part by part comes next.
+	if record.Parts > 0 && keep {
+		return File{}, ErrSplitFile
+	}
 	return s.store.SetFileKeepCopyForOwner(ctx, userID, id, keep)
 }
 
@@ -93,7 +97,7 @@ func (s *Service) makeCopy(ctx context.Context, t transferRecord) error {
 	if err != nil {
 		return failed(failureTarget, err)
 	}
-	copied, err := s.copyObject(ctx, t, record, from, to, source, parent)
+	copied, err := s.copyObject(ctx, t, from, to, source, provider.Resumable{Name: record.Name, ContentType: storedType(record), Parent: parent})
 	if err != nil {
 		return err
 	}

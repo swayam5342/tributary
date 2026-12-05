@@ -107,6 +107,9 @@ func (s *Service) ShareFile(ctx context.Context, userID, id uuid.UUID, in ShareI
 	if record.Encrypted {
 		return Share{}, ErrFileEncrypted
 	}
+	if record.Parts > 0 {
+		return Share{}, ErrSplitFile
+	}
 	// A file in a trashed folder is in the trash too, whatever its own flag says.
 	if _, err := requireLiveFolder(ctx, s.store, userID, record.FolderID); err != nil {
 		return Share{}, err

@@ -32,7 +32,7 @@ const (
 	// replyTimeout is how long Google can take to start answering. It's the only limit on a
 	// transfer, which can run for hours, and it's what stops a hung connection staying forever.
 	replyTimeout = 5 * time.Minute
-	fileFields   = "id,name,size,mimeType,modifiedTime,parents,md5Checksum"
+	fileFields   = "id,name,size,mimeType,modifiedTime,parents,md5Checksum,appProperties"
 	// permissionAnyone is Drive's type for a public link.
 	permissionAnyone = "anyone"
 	// permissionPageSize is more than a file of Tributary's will ever have.
@@ -458,6 +458,7 @@ func toObject(file *drive.File) provider.Object {
 		Checksum:    file.Md5Checksum,
 		Folder:      file.MimeType == folderMimeType,
 		ModifiedAt:  modified,
+		Properties:  file.AppProperties,
 	}
 	if len(file.Parents) > 0 {
 		object.Parent = file.Parents[0]

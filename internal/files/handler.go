@@ -51,6 +51,7 @@ const (
 	codeOffsetMismatch      = "offset_mismatch"
 	codeUploadExpired       = "upload_expired"
 	codeFileEncrypted       = "file_encrypted"
+	codeSplitFile           = "split_file"
 )
 
 // contentPolicy goes on every response that carries a user's file, so that even
@@ -564,6 +565,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidTransfer, "Choose between 1 and 200 files to move.")
 	case errors.Is(err, ErrTransferNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, codeTransferNotFound, "That move isn't in the queue any more.")
+	case errors.Is(err, ErrSplitFile):
+		httpx.WriteError(w, r, http.StatusConflict, codeSplitFile, "This file is split across accounts, so it can't do that.")
 	case errors.Is(err, ErrFileEncrypted):
 		httpx.WriteError(w, r, http.StatusConflict, codeFileEncrypted, "Google only has this file encrypted, so a link to it couldn't be opened.")
 	case errors.Is(err, ErrExternalFile):
@@ -607,6 +610,7 @@ func toAPIFile(f File) apigen.File {
 		Starred:          f.Starred,
 		Preview:          previewOf(f.ContentType, f.Name),
 		Encrypted:        f.Encrypted,
+		Parts:            f.Parts,
 		KeepCopy:         f.KeepCopy,
 		CopyConnectionId: f.CopyConnectionID,
 		ConnectionId:     f.ConnectionID,

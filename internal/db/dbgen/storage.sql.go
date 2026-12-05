@@ -113,6 +113,28 @@ func (q *Queries) DeleteSharesOfPromotedFilesForOwner(ctx context.Context, arg D
 	return err
 }
 
+const deleteSplitFilesOnConnectionForOwner = `-- name: DeleteSplitFilesOnConnectionForOwner :execrows
+DELETE FROM files f
+WHERE f.user_id = $1 AND f.parts > 0
+  AND EXISTS (SELECT 1 FROM file_parts p WHERE p.file_id = f.id AND p.connection_id = $2)
+`
+
+type DeleteSplitFilesOnConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// A split file can't be read with a part gone, so removing an account that holds one of
+// its parts removes it. Its other parts stay in their accounts, as a removed account's
+// files stay in it, so linking the account again brings the file back.
+func (q *Queries) DeleteSplitFilesOnConnectionForOwner(ctx context.Context, arg DeleteSplitFilesOnConnectionForOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSplitFilesOnConnectionForOwner, arg.UserID, arg.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getConnectionByNameForOwner = `-- name: GetConnectionByNameForOwner :one
 SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
 FROM storage_connections

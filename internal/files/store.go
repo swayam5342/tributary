@@ -35,6 +35,8 @@ type fileRecord struct {
 	fileKey *secrets.Sealed
 	// copyObjectID is the second copy, in File.CopyConnectionID.
 	copyObjectID string
+	// splitID is what a split file's parts are tagged with in Drive.
+	splitID uuid.UUID
 }
 
 // Store reads and writes files and folders. Every function takes the owner's ID.
@@ -363,6 +365,7 @@ func toRecord(row dbgen.File) fileRecord {
 			Encrypted:    row.Encrypted,
 			Starred:      row.StarredAt != nil,
 			KeepCopy:     row.KeepCopy,
+			Parts:        int(row.Parts),
 			TrashedAt:    row.TrashedAt,
 			CreatedAt:    row.CreatedAt,
 			UpdatedAt:    row.UpdatedAt,
@@ -371,6 +374,7 @@ func toRecord(row dbgen.File) fileRecord {
 		checksum:    row.Checksum.String,
 		contentHash: row.ContentHash.String,
 		fileKey:     sealedKey(row.KeyID, row.KeyCiphertext),
+		splitID:     row.SplitID.UUID,
 	}
 	if row.CopyConnectionID.Valid && row.CopyObjectID.Valid {
 		record.CopyConnectionID = &row.CopyConnectionID.UUID

@@ -80,8 +80,10 @@ type fakeFile struct {
 	Trashed      bool     `json:"trashed"`
 	Md5Checksum  string   `json:"md5Checksum,omitempty"`
 	WebViewLink  string   `json:"webViewLink,omitempty"`
-	body         []byte
-	discarded    int64
+	// AppProperties are private to the app that set them.
+	AppProperties map[string]string `json:"appProperties,omitempty"`
+	body          []byte
+	discarded     int64
 }
 
 func newFakeDrive(t *testing.T) *fakeDrive {

@@ -1,0 +1,412 @@
+package files
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/swayam5342/tributary/internal/db"
+	"github.com/swayam5342/tributary/internal/db/dbtest"
+	"github.com/swayam5342/tributary/internal/provider"
+	"github.com/swayam5342/tributary/internal/storage"
+)
+
+const kib = 1 << 10
+
+// splitting lets files split, in parts as small as one Drive chunk.
+func (f *uploadFixture) splitting(t *testing.T) {
+	t.Helper()
+	f.setting(t, "split_files_enabled", "true")
+	f.storage.SetPartSizes(align, align)
+}
+
+// pattern is a body whose bytes say where they are, so a misplaced range shows.
+func pattern(size int) []byte {
+	body := make([]byte, size)
+	for i := range body {
+		body[i] = byte(i % 251)
+	}
+	return body
+}
+
+// sendPieces uploads a body in the pieces the session asks for, or all at once.
+func (f *uploadFixture) sendPieces(t *testing.T, userID uuid.UUID, folder *uuid.UUID, name string, body []byte) File {
+	t.Helper()
+	session, err := f.service.BeginUpload(f.ctx, userID, BeginUploadInput{Name: name, ContentType: "application/octet-stream", FolderID: folder, Size: int64(len(body)), LastModified: 1})
+	if err != nil {
+		t.Fatalf("BeginUpload: %v", err)
+	}
+	for session.File == nil {
+		start := session.Received
+		end := int64(len(body))
+		if n, ok := pieceBytes(session); ok {
+			end = start + n
+		}
+		session, err = f.service.PutUploadChunk(f.ctx, userID, session.ID, start, end-start, bytes.NewReader(body[start:end]))
+		if err != nil {
+			t.Fatalf("PutUploadChunk at %d: %v", start, err)
+		}
+	}
+	return *session.File
+}
+
+// partsIn lists the parts an account holds, by name.
+func (f *uploadFixture) partsIn(email string) map[string]provider.Object {
+	parts := map[string]provider.Object{}
+	for _, object := range f.account(email).Snapshot() {
+		if object.Properties[partTag] != "" {
+			parts[object.Name] = object
+		}
+	}
+	return parts
+}
+
+func TestSplitFiles(t *testing.T) {
+	pool := dbtest.Start(t)
+	ctx := context.Background()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	tests := []struct {
+		name string
+		run  func(*testing.T, *uploadFixture)
+	}{
+		{"a file too big for any account is split", testSplitUpload},
+		{"nothing splits with the switch off", testSplitOff},
+		{"a file that fits isn't split", testSplitOnlyWhenNeeded},
+		{"an encrypted file splits on frames", testSplitEncrypted},
+		{"changes reach every part", testSplitChanges},
+		{"links, copies and moves are refused", testSplitRefusals},
+		{"emptying an account moves its parts", testSplitEmpty},
+		{"a sync puts a lost file back together", testSplitSyncReassembles},
+		{"a gone part removes the file and says so", testSplitPartGone},
+		{"removing an account removes split files in it", testSplitAccountRemoved},
+		{"a cancelled upload's finished parts are removed", testSplitCancel},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := pool.Exec(ctx, `TRUNCATE users, settings, audit_events CASCADE`); err != nil {
+				t.Fatalf("reset database: %v", err)
+			}
+			f := newUploadFixture(t, pool)
+			f.service.transferWait = time.Millisecond
+			f.splitting(t)
+			tt.run(t, f)
+		})
+	}
+}
+
+// twoAccounts links two accounts that each hold 768 KiB, so 1 MiB has to split.
+func (f *uploadFixture) twoAccounts(t *testing.T, userID uuid.UUID) (a, b uuid.UUID) {
+	t.Helper()
+	return f.link(t, userID, "a@gmail.com", 768*kib), f.link(t, userID, "b@gmail.com", 768*kib)
+}
+
+func testSplitUpload(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b := f.twoAccounts(t, user)
+	body := pattern(1024 * kib)
+
+	session, err := f.service.BeginUpload(f.ctx, user, BeginUploadInput{Name: "big.bin", ContentType: "application/octet-stream", Size: int64(len(body)), LastModified: 1})
+	if err != nil {
+		t.Fatalf("BeginUpload: %v", err)
+	}
+	// A piece is cut at the end of the part, and the answer says where the next starts.
+	if n, ok := pieceBytes(session); !ok || n != 768*kib {
+		t.Fatalf("piece_bytes = %d, %v", n, ok)
+	}
+	session, err = f.service.PutUploadChunk(f.ctx, user, session.ID, 0, int64(len(body)), bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("PutUploadChunk: %v", err)
+	}
+	if session.Received != 768*kib || session.File != nil {
+		t.Fatalf("after the first part: %+v", session)
+	}
+	// Both parts' space is held, so a second upload can't count on it.
+	if _, err := f.service.BeginUpload(f.ctx, user, BeginUploadInput{Name: "next.bin", Size: 600 * kib, LastModified: 1}); !errors.Is(err, storage.ErrStorageFull) {
+		t.Errorf("a second upload: err = %v", err)
+	}
+	session = f.put(t, user, session.ID, session.Received, string(body[session.Received:]))
+	if session.File == nil || session.File.Parts != 2 {
+		t.Fatalf("finished: %+v", session)
+	}
+	file := *session.File
+	if file.ConnectionID != a {
+		t.Errorf("part 0 is in %s, want a", file.ConnectionID)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Fatal("the content doesn't match")
+	}
+	// A range across the boundary reads from both accounts.
+	got := f.read(t, user, file.ID, &provider.ByteRange{Start: 768*kib - 10, End: 768*kib + 9})
+	if !bytes.Equal(got, body[768*kib-10:768*kib+10]) {
+		t.Error("a range across the parts doesn't match")
+	}
+	if parts := f.partsIn("a@gmail.com"); len(parts) != 1 || parts["big.bin (part 1 of 2)"].Size != 768*kib {
+		t.Errorf("a holds %+v", parts)
+	}
+	if parts := f.partsIn("b@gmail.com"); len(parts) != 1 || parts["big.bin (part 2 of 2)"].Size != 256*kib {
+		t.Errorf("b holds %+v", parts)
+	}
+	if got := f.record(t, user, file.ID).contentHash; got == "" {
+		t.Error("a plain split file has no content hash")
+	}
+	if n := f.count(t, `SELECT count(*) FROM file_parts WHERE connection_id = $1`, b); n != 1 {
+		t.Errorf("b has %d parts recorded", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM upload_parts WHERE object_id IS NULL`); n != 0 {
+		t.Errorf("%d upload parts unfinished", n)
+	}
+}
+
+func testSplitOff(t *testing.T, f *uploadFixture) {
+	f.setting(t, "split_files_enabled", "false")
+	user := f.user(t)
+	f.twoAccounts(t, user)
+	if _, err := f.service.BeginUpload(f.ctx, user, BeginUploadInput{Name: "big.bin", Size: 1024 * kib, LastModified: 1}); !errors.Is(err, storage.ErrStorageFull) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func testSplitOnlyWhenNeeded(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	f.twoAccounts(t, user)
+	file := f.sendPieces(t, user, nil, "small.bin", pattern(700*kib))
+	if file.Parts != 0 {
+		t.Errorf("parts = %d", file.Parts)
+	}
+	// An account picked for the upload is used or refused, never split away from.
+	b := f.connectionOf(t, user, file.ID)
+	_, err := f.service.BeginUpload(f.ctx, user, BeginUploadInput{Name: "big.bin", Size: 1024 * kib, LastModified: 1, ConnectionID: &b})
+	if !errors.Is(err, storage.ErrStorageFull) {
+		t.Errorf("picked account: err = %v", err)
+	}
+}
+
+func testSplitEncrypted(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	f.twoAccounts(t, user)
+	vault := f.vault(t, user, "Vault")
+	body := pattern(1024 * kib)
+	file := f.sendPieces(t, user, &vault.ID, "secret.bin", body)
+	if !file.Encrypted || file.Parts != 2 {
+		t.Fatalf("file = %+v", file)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Fatal("the content doesn't match")
+	}
+	boundary := plainOffset(768 * kib)
+	got := f.read(t, user, file.ID, &provider.ByteRange{Start: boundary - 100, End: boundary + 99})
+	if !bytes.Equal(got, body[boundary-100:boundary+100]) {
+		t.Error("a range across the parts doesn't match")
+	}
+	if parts := f.partsIn("b@gmail.com"); len(parts) != 1 {
+		t.Errorf("b holds %+v", parts)
+	}
+}
+
+func testSplitChanges(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	f.twoAccounts(t, user)
+	folder := f.folder(t, user, nil, "Films")
+	file := f.sendPieces(t, user, nil, "big.bin", pattern(1024*kib))
+
+	if _, err := f.service.RenameFile(f.ctx, user, file.ID, "film.mkv"); err != nil {
+		t.Fatalf("RenameFile: %v", err)
+	}
+	if _, err := f.service.MoveFile(f.ctx, user, file.ID, &folder.ID); err != nil {
+		t.Fatalf("MoveFile: %v", err)
+	}
+	for email, name := range map[string]string{"a@gmail.com": "film.mkv (part 1 of 2)", "b@gmail.com": "film.mkv (part 2 of 2)"} {
+		part, ok := f.partsIn(email)[name]
+		if !ok {
+			t.Errorf("%s holds %+v", email, f.partsIn(email))
+			continue
+		}
+		if want := f.inDrive(t, email, "Films"); part.Parent != want.ID {
+			t.Errorf("%s: the part isn't in Films", email)
+		}
+	}
+
+	if err := f.service.TrashFile(f.ctx, user, file.ID, "203.0.113.7"); err != nil {
+		t.Fatalf("TrashFile: %v", err)
+	}
+	if err := f.service.DeleteFile(f.ctx, user, file.ID, "203.0.113.7"); err != nil {
+		t.Fatalf("DeleteFile: %v", err)
+	}
+	if a, b := f.objects("a@gmail.com"), f.objects("b@gmail.com"); a != 0 || b != 0 {
+		t.Errorf("left behind: a %d, b %d", a, b)
+	}
+}
+
+func testSplitRefusals(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, b := f.twoAccounts(t, user)
+	f.allowLinks(t)
+	file := f.sendPieces(t, user, nil, "big.bin", pattern(1024*kib))
+
+	if _, err := f.service.ShareFile(f.ctx, user, file.ID, ShareInput{Role: "viewer"}, "203.0.113.7"); !errors.Is(err, ErrSplitFile) {
+		t.Errorf("ShareFile: err = %v", err)
+	}
+	if _, err := f.service.SetFileKeepCopy(f.ctx, user, file.ID, true); !errors.Is(err, ErrSplitFile) {
+		t.Errorf("SetFileKeepCopy: err = %v", err)
+	}
+	if _, err := f.service.TransferFiles(f.ctx, user, []uuid.UUID{file.ID}, b, "203.0.113.7"); !errors.Is(err, ErrSplitFile) {
+		t.Errorf("TransferFiles: err = %v", err)
+	}
+	if _, err := f.service.Thumbnail(f.ctx, user, file.ID); err == nil {
+		t.Error("a split file has a thumbnail")
+	}
+}
+
+func testSplitEmpty(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b := f.twoAccounts(t, user)
+	body := pattern(1024 * kib)
+	file := f.sendPieces(t, user, nil, "big.bin", body)
+	c := f.link(t, user, "c@gmail.com", 4096*kib)
+
+	// Emptying a moves part 0, which is the file's own object.
+	if result, err := f.service.EmptyConnection(f.ctx, user, a, "203.0.113.7"); err != nil || result.Queued != 1 {
+		t.Fatalf("EmptyConnection(a) = %+v, %v", result, err)
+	}
+	if run := f.runMoves(t); run.Moved != 1 || run.Failed != 0 {
+		t.Fatalf("run = %+v", run)
+	}
+	if got := f.connectionOf(t, user, file.ID); got != c {
+		t.Errorf("part 0 is in %s, want c", got)
+	}
+	// Emptying b moves the other part.
+	if result, err := f.service.EmptyConnection(f.ctx, user, b, "203.0.113.7"); err != nil || result.Queued != 1 {
+		t.Fatalf("EmptyConnection(b) = %+v, %v", result, err)
+	}
+	if run := f.runMoves(t); run.Moved != 1 || run.Failed != 0 {
+		t.Fatalf("run = %+v", run)
+	}
+	f.runMoves(t)
+	if na, nb, nc := f.objects("a@gmail.com"), f.objects("b@gmail.com"), f.objects("c@gmail.com"); na != 0 || nb != 0 || nc != 2 {
+		t.Errorf("objects: a %d, b %d, c %d", na, nb, nc)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match after moving")
+	}
+	if got := f.record(t, user, file.ID).Parts; got != 2 {
+		t.Errorf("parts = %d", got)
+	}
+}
+
+func testSplitSyncReassembles(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b := f.twoAccounts(t, user)
+	folder := f.folder(t, user, nil, "Films")
+	body := pattern(1024 * kib)
+	f.sendPieces(t, user, &folder.ID, "big.bin", body)
+	f.ageAll(t, "a@gmail.com")
+	f.ageAll(t, "b@gmail.com")
+	f.wipe(t, user)
+
+	// One part isn't a file yet.
+	f.sync(t, user, a)
+	if n := f.files(t, user); n != 0 {
+		t.Fatalf("%d files after one part", n)
+	}
+	f.sync(t, user, b)
+	if n := f.files(t, user); n != 1 {
+		t.Fatalf("%d files after both parts", n)
+	}
+	file := f.recorded1(t, user)
+	if file.Name != "big.bin" || file.Parts != 2 || file.FolderID == nil {
+		t.Errorf("file = %+v", file)
+	}
+	if got := f.read(t, user, file.ID, nil); !bytes.Equal(got, body) {
+		t.Error("the content doesn't match")
+	}
+	if n := f.count(t, `SELECT count(*) FROM stray_parts`); n != 0 {
+		t.Errorf("%d strays left", n)
+	}
+	// Syncing again changes nothing.
+	f.sync(t, user, a)
+	f.sync(t, user, b)
+	if n := f.files(t, user); n != 1 {
+		t.Errorf("%d files after syncing again", n)
+	}
+}
+
+// recorded1 is a user's only file.
+func (f *uploadFixture) recorded1(t *testing.T, userID uuid.UUID) File {
+	t.Helper()
+	var id uuid.UUID
+	if err := f.pool.QueryRow(f.ctx, `SELECT id FROM files WHERE user_id = $1`, userID).Scan(&id); err != nil {
+		t.Fatalf("find file: %v", err)
+	}
+	return f.record(t, userID, id).File
+}
+
+func testSplitPartGone(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	_, b := f.twoAccounts(t, user)
+	f.sendPieces(t, user, nil, "big.bin", pattern(1024*kib))
+	f.ageAll(t, "a@gmail.com")
+	f.ageAll(t, "b@gmail.com")
+	part := f.partsIn("b@gmail.com")["big.bin (part 2 of 2)"]
+	if err := f.account("b@gmail.com").Delete(f.ctx, part.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if result := f.sync(t, user, b); result.Removed != 1 {
+		t.Errorf("result = %+v", result)
+	}
+	if n := f.files(t, user); n != 0 {
+		t.Errorf("%d files left", n)
+	}
+	problems := f.problems(t, user)
+	if len(problems) != 1 || problems[0].Kind != ProblemMissing || problems[0].Name != "big.bin" {
+		t.Errorf("problems = %+v", problems)
+	}
+}
+
+func testSplitAccountRemoved(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	a, b := f.twoAccounts(t, user)
+	whole := f.putIn(t, user, a, nil, "whole.txt", "hello")
+	f.sendPieces(t, user, nil, "big.bin", pattern(1024*kib))
+	if err := f.storage.Delete(f.ctx, user, b, "203.0.113.7"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if n := f.files(t, user); n != 1 {
+		t.Fatalf("%d files left", n)
+	}
+	if got := f.contentOf(t, user, whole.ID); got != "hello" {
+		t.Errorf("content = %q", got)
+	}
+	if n := f.count(t, `SELECT count(*) FROM file_parts`); n != 0 {
+		t.Errorf("%d parts left", n)
+	}
+}
+
+func testSplitCancel(t *testing.T, f *uploadFixture) {
+	user := f.user(t)
+	f.twoAccounts(t, user)
+	body := pattern(1024 * kib)
+	session := f.begin(t, user, int64(len(body)))
+	session = f.put(t, user, session.ID, 0, string(body))
+	if session.Received != 768*kib {
+		t.Fatalf("received = %d", session.Received)
+	}
+	if err := f.service.CancelUpload(f.ctx, user, session.ID); err != nil {
+		t.Fatalf("CancelUpload: %v", err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM pending_removals`); n != 1 {
+		t.Fatalf("%d removals noted", n)
+	}
+	if n := f.account("b@gmail.com").OpenSessions(); n != 0 {
+		t.Errorf("b has %d sessions open", n)
+	}
+	f.runMoves(t)
+	if na := f.objects("a@gmail.com"); na != 0 {
+		t.Errorf("a still holds %d", na)
+	}
+}

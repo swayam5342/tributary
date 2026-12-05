@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countPendingRemovalsForOwner = `-- name: CountPendingRemovalsForOwner :one
@@ -24,9 +25,9 @@ func (q *Queries) CountPendingRemovalsForOwner(ctx context.Context, userID uuid.
 }
 
 const createFileTransfer = `-- name: CreateFileTransfer :execrows
-INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, kind)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (file_id) DO UPDATE
+INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, kind, part_index)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (file_id, part_index) DO UPDATE
 SET source_connection_id = EXCLUDED.source_connection_id,
     target_connection_id = EXCLUDED.target_connection_id,
     size = EXCLUDED.size,
@@ -44,6 +45,7 @@ type CreateFileTransferParams struct {
 	TargetConnectionID uuid.UUID
 	Size               int64
 	Kind               string
+	PartIndex          int32
 }
 
 // A file already waiting keeps its place. One that failed starts again.
@@ -55,6 +57,7 @@ func (q *Queries) CreateFileTransfer(ctx context.Context, arg CreateFileTransfer
 		arg.TargetConnectionID,
 		arg.Size,
 		arg.Kind,
+		arg.PartIndex,
 	)
 	if err != nil {
 		return 0, err
@@ -219,9 +222,11 @@ func (q *Queries) IsFileWaitingToMoveForOwner(ctx context.Context, arg IsFileWai
 
 const isObjectRecorded = `-- name: IsObjectRecorded :one
 SELECT EXISTS (
-    SELECT 1 FROM files
-    WHERE (connection_id = $1 AND object_id = $2)
-       OR (copy_connection_id = $1 AND copy_object_id = $2)
+    SELECT 1 FROM files f
+    WHERE (f.connection_id = $1::uuid AND f.object_id = $2::text)
+       OR (f.copy_connection_id = $1::uuid AND f.copy_object_id = $2::text)
+) OR EXISTS (
+    SELECT 1 FROM file_parts p WHERE p.connection_id = $1::uuid AND p.object_id = $2::text
 )
 `
 
@@ -231,20 +236,23 @@ type IsObjectRecordedParams struct {
 }
 
 // A last look before a delete that can't be undone.
-func (q *Queries) IsObjectRecorded(ctx context.Context, arg IsObjectRecordedParams) (bool, error) {
+func (q *Queries) IsObjectRecorded(ctx context.Context, arg IsObjectRecordedParams) (pgtype.Bool, error) {
 	row := q.db.QueryRow(ctx, isObjectRecorded, arg.ConnectionID, arg.ObjectID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var column_1 pgtype.Bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listConnectionFileCountsForOwner = `-- name: ListConnectionFileCountsForOwner :many
-SELECT connection_id,
-       count(*) FILTER (WHERE NOT external) AS files,
-       count(*) FILTER (WHERE external) AS external_files
-FROM files
-WHERE user_id = $1
-GROUP BY connection_id
+SELECT held.connection_id,
+       count(*) FILTER (WHERE NOT held.external) AS files,
+       count(*) FILTER (WHERE held.external) AS external_files
+FROM (
+    SELECT f.connection_id, f.external FROM files f WHERE f.user_id = $1
+    UNION ALL
+    SELECT p.connection_id, false FROM file_parts p WHERE p.user_id = $1 AND p.part_index > 0
+) held
+GROUP BY held.connection_id
 `
 
 type ListConnectionFileCountsForOwnerRow struct {
@@ -253,6 +261,7 @@ type ListConnectionFileCountsForOwnerRow struct {
 	ExternalFiles int64
 }
 
+// A part of a split file counts as a file in the account it's in.
 func (q *Queries) ListConnectionFileCountsForOwner(ctx context.Context, userID uuid.UUID) ([]ListConnectionFileCountsForOwnerRow, error) {
 	rows, err := q.db.Query(ctx, listConnectionFileCountsForOwner, userID)
 	if err != nil {
@@ -310,7 +319,7 @@ func (q *Queries) ListDuePendingRemovals(ctx context.Context) ([]PendingRemoval,
 }
 
 const listFileTransfersForOwner = `-- name: ListFileTransfersForOwner :many
-SELECT t.id, t.user_id, t.file_id, t.source_connection_id, t.target_connection_id, t.size, t.copied, t.status, t.failure, t.created_at, t.kind, f.name
+SELECT t.id, t.user_id, t.file_id, t.source_connection_id, t.target_connection_id, t.size, t.copied, t.status, t.failure, t.created_at, t.kind, t.part_index, f.name
 FROM file_transfers t
 JOIN files f ON f.id = t.file_id
 WHERE t.user_id = $1
@@ -330,6 +339,7 @@ type ListFileTransfersForOwnerRow struct {
 	Failure            string
 	CreatedAt          time.Time
 	Kind               string
+	PartIndex          int32
 	Name               string
 }
 
@@ -354,6 +364,7 @@ func (q *Queries) ListFileTransfersForOwner(ctx context.Context, userID uuid.UUI
 			&i.Failure,
 			&i.CreatedAt,
 			&i.Kind,
+			&i.PartIndex,
 			&i.Name,
 		); err != nil {
 			return nil, err
@@ -420,7 +431,7 @@ func (q *Queries) ListWaitingTransferFilesForOwner(ctx context.Context, userID u
 }
 
 const nextFileTransfer = `-- name: NextFileTransfer :one
-SELECT id, user_id, file_id, source_connection_id, target_connection_id, size, copied, status, failure, created_at, kind
+SELECT id, user_id, file_id, source_connection_id, target_connection_id, size, copied, status, failure, created_at, kind, part_index
 FROM file_transfers
 WHERE status = 'waiting'
 ORDER BY created_at, id
@@ -443,6 +454,7 @@ func (q *Queries) NextFileTransfer(ctx context.Context) (FileTransfer, error) {
 		&i.Failure,
 		&i.CreatedAt,
 		&i.Kind,
+		&i.PartIndex,
 	)
 	return i, err
 }

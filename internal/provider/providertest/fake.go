@@ -251,6 +251,7 @@ func (f *Fake) PutChunk(_ context.Context, session string, chunk provider.Chunk)
 			ContentType: s.upload.ContentType,
 			Parent:      f.parent(s.upload.Parent),
 			ModifiedAt:  time.Now(),
+			Properties:  s.upload.Properties,
 		}
 		f.objects[object.ID] = fakeObject{Object: object, body: s.body}
 		s.finished = &object

@@ -22,6 +22,7 @@ SELECT count(*)
 FROM files f
 WHERE f.user_id = $1
   AND NOT f.external
+  AND f.parts = 0
   AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
   AND f.copy_connection_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
@@ -107,6 +108,7 @@ SELECT f.id, f.user_id, f.connection_id, f.size
 FROM files f
 LEFT JOIN storage_connections cc ON cc.id = f.copy_connection_id
 WHERE NOT f.external
+  AND f.parts = 0
   AND (f.keep_copy OR EXISTS (SELECT 1 FROM kept WHERE kept.id = f.folder_id))
   AND (f.copy_connection_id IS NULL OR f.copy_connection_id = f.connection_id OR cc.draining)
   AND NOT EXISTS (SELECT 1 FROM file_transfers t WHERE t.file_id = f.id)
@@ -301,7 +303,7 @@ func (q *Queries) SetFileCopyForOwner(ctx context.Context, arg SetFileCopyForOwn
 
 const setFileKeepCopyForOwner = `-- name: SetFileKeepCopyForOwner :one
 UPDATE files SET keep_copy = $3 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id
+RETURNING id, user_id, connection_id, folder_id, object_id, name, size, content_type, trashed_at, created_at, updated_at, external, starred_at, checksum, content_hash, checked_at, encrypted, key_id, key_ciphertext, keep_copy, copy_connection_id, copy_object_id, parts, split_id
 `
 
 type SetFileKeepCopyForOwnerParams struct {
@@ -336,6 +338,8 @@ func (q *Queries) SetFileKeepCopyForOwner(ctx context.Context, arg SetFileKeepCo
 		&i.KeepCopy,
 		&i.CopyConnectionID,
 		&i.CopyObjectID,
+		&i.Parts,
+		&i.SplitID,
 	)
 	return i, err
 }

@@ -59,6 +59,9 @@ type UploadSession struct {
 	File         *File
 	// Encrypted means each piece has to be the length the session says.
 	Encrypted bool
+	// PartEnd is where the part being sent ends, for a file split across accounts. A
+	// piece can't cross it.
+	PartEnd int64
 }
 
 // BeginUpload chooses an account, holds the space on it, and opens a session.
@@ -93,6 +96,10 @@ func (s *Service) BeginUpload(ctx context.Context, userID uuid.UUID, in BeginUpl
 		stored.ContentType = sealedContentType
 		stored.Size = storedSize(in.Size)
 	}
+	split, err := s.store.Settings().SplitFilesEnabled(ctx)
+	if err != nil {
+		return UploadSession{}, err
+	}
 	chosen, err := s.providers.Reserve(ctx, userID, in.ConnectionID, storage.Reservation{
 		ID:           id,
 		FolderID:     in.FolderID,
@@ -102,18 +109,19 @@ func (s *Service) BeginUpload(ctx context.Context, userID uuid.UUID, in BeginUpl
 		LastModified: in.LastModified,
 		Busy:         in.Busy,
 		FileKey:      fileKey,
+		Split:        split,
+		StoredSize:   stored.Size,
 	})
 	if err != nil {
 		return UploadSession{}, err
 	}
-	var address string
-	parent, err := s.driveFolder(ctx, userID, chosen.ConnectionID, chosen.Provider, in.FolderID)
-	if err == nil {
-		stored.Parent = parent
-		address, err = chosen.Provider.BeginResumable(ctx, stored)
-	}
-	if err == nil {
-		err = s.store.SetUploadSecretForOwner(ctx, userID, id, s.providers.SealUploadSession(id, address))
+	var partEnd int64
+	if len(chosen.Parts) > 0 {
+		err = s.beginParts(ctx, userID, id, in.FolderID, stored, chosen.Parts)
+		first := chosen.Parts[0]
+		partEnd = uploadRecord{UploadSession: UploadSession{Size: in.Size, Encrypted: fileKey != nil}}.plainAt(first.Offset + first.Size)
+	} else {
+		err = s.beginWhole(ctx, userID, id, in.FolderID, stored, chosen)
 	}
 	if err != nil {
 		// Without an address the reservation only wastes space.
@@ -130,7 +138,22 @@ func (s *Service) BeginUpload(ctx context.Context, userID uuid.UUID, in BeginUpl
 		LastModified: in.LastModified,
 		CreatedAt:    time.Now(),
 		Encrypted:    fileKey != nil,
+		PartEnd:      partEnd,
 	}, nil
+}
+
+// beginWhole opens the Drive session of an upload stored whole.
+func (s *Service) beginWhole(ctx context.Context, userID, id uuid.UUID, folder *uuid.UUID, stored provider.Resumable, chosen storage.Chosen) error {
+	parent, err := s.driveFolder(ctx, userID, chosen.ConnectionID, chosen.Provider, folder)
+	if err != nil {
+		return err
+	}
+	stored.Parent = parent
+	address, err := chosen.Provider.BeginResumable(ctx, stored)
+	if err != nil {
+		return err
+	}
+	return s.store.SetUploadSecretForOwner(ctx, userID, id, s.providers.SealUploadSession(id, address))
 }
 
 // ListUploads returns a user's unfinished uploads, for picking up after a reload.
@@ -198,6 +221,9 @@ func (s *Service) UploadProgress(ctx context.Context, userID, id uuid.UUID) (Upl
 	if r.File != nil {
 		return r.UploadSession, nil
 	}
+	if r.partCount > 0 {
+		return s.partProgress(ctx, userID, r)
+	}
 	stored, address, err := s.openUpload(ctx, userID, r)
 	if errors.Is(err, ErrUploadExpired) {
 		return UploadSession{}, s.expireUpload(ctx, userID, id)
@@ -224,7 +250,7 @@ func checkChunk(r uploadRecord, offset, length int64) error {
 		return ErrInvalidChunk
 	}
 	if r.Encrypted {
-		if offset == r.Received && length != nextSealedPiece(offset, r.Size) {
+		if piece, _ := pieceBytes(r.UploadSession); offset == r.Received && length != piece {
 			return ErrInvalidChunk
 		}
 	} else if offset+length < r.Size && length%provider.ChunkAlignment != 0 {
@@ -248,6 +274,9 @@ func (s *Service) PutUploadChunk(ctx context.Context, userID, id uuid.UUID, offs
 	}
 	if err := checkChunk(r, offset, length); err != nil {
 		return UploadSession{}, err
+	}
+	if r.partCount > 0 {
+		return s.putPartChunk(ctx, userID, r, offset, length, body)
 	}
 	stored, address, err := s.openUpload(ctx, userID, r)
 	if errors.Is(err, ErrUploadExpired) {
@@ -337,6 +366,10 @@ func (s *Service) CancelUpload(ctx context.Context, userID, id uuid.UUID) error 
 }
 
 func (s *Service) tellAccountToForget(ctx context.Context, userID uuid.UUID, r uploadRecord) {
+	if r.partCount > 0 {
+		s.forgetParts(ctx, userID, r)
+		return
+	}
 	stored, address, err := s.openUpload(ctx, userID, r)
 	if err != nil {
 		return

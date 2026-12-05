@@ -562,6 +562,26 @@ func runFolders(t *testing.T, p provider.Provider) {
 		}
 	})
 
+	t.Run("private tags come back in listings and descriptions", func(t *testing.T) {
+		tags := map[string]string{"tributary_part": "a/0/2/0/10"}
+		session, err := p.BeginResumable(ctx, provider.Resumable{Name: "tagged.bin", Size: 1, Properties: tags})
+		if err != nil {
+			t.Fatalf("BeginResumable: %v", err)
+		}
+		state, err := p.PutChunk(ctx, session, provider.Chunk{Length: 1, Total: 1, Body: strings.NewReader("x")})
+		if err != nil || state.Object == nil {
+			t.Fatalf("PutChunk: %+v, %v", state, err)
+		}
+		t.Cleanup(func() { _ = p.Delete(ctx, state.Object.ID) })
+		if got := everything(t)[state.Object.ID]; got.Properties["tributary_part"] != "a/0/2/0/10" {
+			t.Errorf("listed = %+v", got)
+		}
+		described, err := p.Describe(ctx, state.Object.ID)
+		if err != nil || described.Properties["tributary_part"] != "a/0/2/0/10" {
+			t.Errorf("described = %+v, %v", described, err)
+		}
+	})
+
 	t.Run("an object can be renamed", func(t *testing.T) {
 		id := folder(t, "", "Before")
 		if err := p.Rename(ctx, id, "After"); err != nil {

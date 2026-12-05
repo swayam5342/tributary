@@ -51,6 +51,14 @@ UPDATE files
 SET copy_connection_id = NULL, copy_object_id = NULL
 WHERE user_id = $1 AND copy_connection_id = $2;
 
+-- A split file can't be read with a part gone, so removing an account that holds one of
+-- its parts removes it. Its other parts stay in their accounts, as a removed account's
+-- files stay in it, so linking the account again brings the file back.
+-- name: DeleteSplitFilesOnConnectionForOwner :execrows
+DELETE FROM files f
+WHERE f.user_id = $1 AND f.parts > 0
+  AND EXISTS (SELECT 1 FROM file_parts p WHERE p.file_id = f.id AND p.connection_id = $2);
+
 -- name: DeleteConnectionForOwner :execrows
 DELETE FROM storage_connections
 WHERE user_id = $1 AND id = $2;

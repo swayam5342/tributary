@@ -1896,8 +1896,13 @@ components:
           type: string
     File:
       type: object
-      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted, keep_copy, copy_connection_id]
+      required: [id, name, size, content_type, preview, connection_id, folder_id, starred, trashed_at, created_at, updated_at, external, encrypted, keep_copy, copy_connection_id, parts]
       properties:
+        parts:
+          type: integer
+          description: >
+            How many parts the file is split into, each in one account, or 0 if it's
+            stored whole in connection_id. A split file has no thumbnail, Google link, second copy or move.
         keep_copy:
           type: boolean
           description: This file's own setting. A folder above it can also ask for a copy.
@@ -2203,8 +2208,13 @@ components:
             $ref: "#/components/schemas/File"
     Settings:
       type: object
-      required: [max_upload_bytes, google_links_enabled, file_checks_enabled, file_check_every_hours, file_check_limit_mb]
+      required: [max_upload_bytes, google_links_enabled, file_checks_enabled, file_check_every_hours, file_check_limit_mb, split_files_enabled]
       properties:
+        split_files_enabled:
+          type: boolean
+          description: >
+            Whether a file no one account has room for can be split across accounts. Off until
+            the admin says, because a split file is lost if any one of its accounts is.
         max_upload_bytes:
           type: integer
           format: int64
@@ -2229,6 +2239,8 @@ components:
           type: integer
           format: int64
         google_links_enabled:
+          type: boolean
+        split_files_enabled:
           type: boolean
         file_checks_enabled:
           type: boolean

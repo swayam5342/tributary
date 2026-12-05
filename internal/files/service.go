@@ -59,9 +59,12 @@ type File struct {
 	KeepCopy bool
 	// CopyConnectionID is the account with the file's second copy, if it has one.
 	CopyConnectionID *uuid.UUID
-	TrashedAt        *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// Parts is how many accounts a split file is spread over, or 0 if it's stored whole.
+	// ConnectionID is then where its first part is.
+	Parts     int
+	TrashedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Folder is a folder as its owner sees it.
@@ -320,16 +323,27 @@ func (s *Service) Open(ctx context.Context, userID, id uuid.UUID, rng *provider.
 	return nil, err
 }
 
-// read streams a file from one account.
+// read streams a file from one account, or from its parts if it's split.
 func (s *Service) read(ctx context.Context, userID, connectionID uuid.UUID, record fileRecord, rng *provider.ByteRange) (io.ReadCloser, error) {
-	stored, err := s.openAccount(ctx, userID, connectionID)
-	if err != nil {
-		return nil, err
+	var get getter
+	if record.Parts > 0 {
+		var err error
+		if get, err = s.partsGetter(ctx, userID, record); err != nil {
+			return nil, err
+		}
+	} else {
+		stored, err := s.openAccount(ctx, userID, connectionID)
+		if err != nil {
+			return nil, err
+		}
+		get = func(ctx context.Context, rng *provider.ByteRange) (io.ReadCloser, error) {
+			return stored.Get(ctx, record.objectID, rng)
+		}
 	}
 	if record.Encrypted {
-		return s.openSealed(ctx, stored, record, rng)
+		return s.openSealed(ctx, get, record, rng)
 	}
-	reader, err := stored.Get(ctx, record.objectID, rng)
+	reader, err := get(ctx, rng)
 	if errors.Is(err, provider.ErrObjectNotFound) {
 		return nil, ErrObjectMissing
 	}
@@ -345,8 +359,8 @@ func (s *Service) Thumbnail(ctx context.Context, userID, id uuid.UUID) (provider
 	if err != nil {
 		return provider.Thumbnail{}, err
 	}
-	// The account only has encrypted bytes, so it can't make a picture of them.
-	if record.Encrypted {
+	// The account only has encrypted bytes, or only a part, so it can't make a picture.
+	if record.Encrypted || record.Parts > 0 {
 		return provider.Thumbnail{}, provider.ErrNoThumbnail
 	}
 	thumbnail, err := s.thumbnail(ctx, userID, record.ConnectionID, record.objectID)
@@ -428,8 +442,8 @@ func (s *Service) RenameFile(ctx context.Context, userID, id uuid.UUID, rawName 
 	if err != nil {
 		return File{}, err
 	}
-	err = s.changeFileInDrive(ctx, userID, record, func(stored provider.Provider) error {
-		return stored.Rename(ctx, record.objectID, name)
+	err = s.changeFileInDrive(ctx, userID, record, func(stored provider.Provider, object driveObject) error {
+		return stored.Rename(ctx, object.id, object.name(name, record.Parts))
 	})
 	if err != nil {
 		return File{}, err
@@ -446,12 +460,12 @@ func (s *Service) MoveFile(ctx context.Context, userID, id uuid.UUID, target *uu
 	if _, err := requireLiveFolder(ctx, s.store, userID, target); err != nil {
 		return File{}, err
 	}
-	err = s.changeFileInDrive(ctx, userID, record, func(stored provider.Provider) error {
-		parent, err := s.driveFolder(ctx, userID, record.ConnectionID, stored, target)
+	err = s.changeFileInDrive(ctx, userID, record, func(stored provider.Provider, object driveObject) error {
+		parent, err := s.driveFolder(ctx, userID, object.connectionID, stored, target)
 		if err != nil {
 			return err
 		}
-		return stored.Move(ctx, record.objectID, parent)
+		return stored.Move(ctx, object.id, parent)
 	})
 	if err != nil {
 		return File{}, err
@@ -492,8 +506,8 @@ func (s *Service) RestoreFile(ctx context.Context, userID, id uuid.UUID) error {
 		return err
 	}
 	// The file is back either way, so a failure here isn't worth undoing that for.
-	_ = s.changeFileInDrive(ctx, userID, *moved, func(stored provider.Provider) error {
-		return stored.Move(ctx, moved.objectID, "")
+	_ = s.changeFileInDrive(ctx, userID, *moved, func(stored provider.Provider, object driveObject) error {
+		return stored.Move(ctx, object.id, "")
 	})
 	return nil
 }
@@ -515,13 +529,20 @@ func (s *Service) DeleteFile(ctx context.Context, userID, id uuid.UUID, ip strin
 // already gone counts as success, which is what makes a retry safe.
 func (s *Service) destroy(ctx context.Context, userID uuid.UUID, record fileRecord, ip string) error {
 	// Someone's own Drive file isn't Tributary's to delete, so only the record goes.
+	// Every part goes before the record, so a delete that fails partway can be tried again.
 	if !record.External {
-		stored, err := s.openAccount(ctx, userID, record.ConnectionID)
+		objects, err := s.objectsOf(ctx, userID, record)
 		if err != nil {
 			return err
 		}
-		if err := deleteObject(ctx, stored, record.objectID); err != nil {
-			return err
+		for _, object := range objects {
+			stored, err := s.openAccount(ctx, userID, object.connectionID)
+			if err != nil {
+				return err
+			}
+			if err := deleteObject(ctx, stored, object.id); err != nil {
+				return err
+			}
 		}
 	}
 	return s.store.InTx(ctx, func(tx *Store) error {

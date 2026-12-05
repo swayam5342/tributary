@@ -49,9 +49,21 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 	return err
 }
 
-const deleteStaleUploadSession = `-- name: DeleteStaleUploadSession :execrows
-DELETE FROM upload_sessions
-WHERE id = $1 AND updated_at < $2
+const deleteStaleUploadSession = `-- name: DeleteStaleUploadSession :one
+WITH gone AS (
+    DELETE FROM upload_sessions s
+    WHERE s.id = $1 AND s.updated_at < $2
+    RETURNING s.id, s.file_id
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT p.user_id, p.connection_id, p.object_id
+    FROM upload_parts p
+    JOIN gone ON gone.id = p.upload_id
+    WHERE gone.file_id IS NULL AND p.object_id IS NOT NULL
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+SELECT count(*) FROM gone
 `
 
 type DeleteStaleUploadSessionParams struct {
@@ -61,16 +73,26 @@ type DeleteStaleUploadSessionParams struct {
 
 // Goes by the time as well, in case the upload came back to life just now.
 func (q *Queries) DeleteStaleUploadSession(ctx context.Context, arg DeleteStaleUploadSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteStaleUploadSession, arg.ID, arg.UpdatedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, deleteStaleUploadSession, arg.ID, arg.UpdatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
-const deleteUnfinishedUploadForOwner = `-- name: DeleteUnfinishedUploadForOwner :execrows
-DELETE FROM upload_sessions
-WHERE user_id = $1 AND id = $2 AND file_id IS NULL
+const deleteUnfinishedUploadForOwner = `-- name: DeleteUnfinishedUploadForOwner :one
+WITH gone AS (
+    DELETE FROM upload_sessions s
+    WHERE s.user_id = $1 AND s.id = $2 AND s.file_id IS NULL
+    RETURNING s.id
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT p.user_id, p.connection_id, p.object_id
+    FROM upload_parts p
+    WHERE p.upload_id IN (SELECT id FROM gone) AND p.object_id IS NOT NULL
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+SELECT count(*) FROM gone
 `
 
 type DeleteUnfinishedUploadForOwnerParams struct {
@@ -78,12 +100,13 @@ type DeleteUnfinishedUploadForOwnerParams struct {
 	ID     uuid.UUID
 }
 
+// Parts that already finished are objects nothing will record, so they're noted for
+// removal in the same step.
 func (q *Queries) DeleteUnfinishedUploadForOwner(ctx context.Context, arg DeleteUnfinishedUploadForOwnerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUnfinishedUploadForOwner, arg.UserID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, deleteUnfinishedUploadForOwner, arg.UserID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const finishUploadSessionForOwner = `-- name: FinishUploadSessionForOwner :exec
@@ -112,7 +135,7 @@ func (q *Queries) FinishUploadSessionForOwner(ctx context.Context, arg FinishUpl
 }
 
 const getUploadSessionForOwner = `-- name: GetUploadSessionForOwner :one
-SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state FROM upload_sessions WHERE user_id = $1 AND id = $2
+SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state, parts FROM upload_sessions WHERE user_id = $1 AND id = $2
 `
 
 type GetUploadSessionForOwnerParams struct {
@@ -142,6 +165,7 @@ func (q *Queries) GetUploadSessionForOwner(ctx context.Context, arg GetUploadSes
 		&i.KeyID,
 		&i.KeyCiphertext,
 		&i.HashState,
+		&i.Parts,
 	)
 	return i, err
 }
@@ -151,7 +175,14 @@ SELECT held.connection_id, sum(held.size)::bigint AS reserved
 FROM (
     SELECT u.connection_id, u.size
     FROM upload_sessions u
-    WHERE u.user_id = $1 AND u.file_id IS NULL
+    WHERE u.user_id = $1 AND u.file_id IS NULL AND u.parts = 0
+    UNION ALL
+    -- A split upload holds each unfinished part on its own account. A finished part is
+    -- already in the account's own usage.
+    SELECT p.connection_id, p.size
+    FROM upload_parts p
+    JOIN upload_sessions u ON u.id = p.upload_id
+    WHERE u.user_id = $1 AND u.file_id IS NULL AND p.object_id IS NULL
     UNION ALL
     SELECT t.target_connection_id, t.size
     FROM file_transfers t
@@ -188,7 +219,7 @@ func (q *Queries) ListReservedBytesForOwner(ctx context.Context, userID uuid.UUI
 }
 
 const listStaleUploadSessions = `-- name: ListStaleUploadSessions :many
-SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state
+SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state, parts
 FROM upload_sessions
 WHERE updated_at < $1
 ORDER BY updated_at, id
@@ -223,6 +254,7 @@ func (q *Queries) ListStaleUploadSessions(ctx context.Context, updatedAt time.Ti
 			&i.KeyID,
 			&i.KeyCiphertext,
 			&i.HashState,
+			&i.Parts,
 		); err != nil {
 			return nil, err
 		}
@@ -235,7 +267,7 @@ func (q *Queries) ListStaleUploadSessions(ctx context.Context, updatedAt time.Ti
 }
 
 const listUploadSessionsForOwner = `-- name: ListUploadSessionsForOwner :many
-SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state
+SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state, parts
 FROM upload_sessions
 WHERE user_id = $1 AND file_id IS NULL AND secret_ciphertext IS NOT NULL
 ORDER BY created_at, id
@@ -269,6 +301,7 @@ func (q *Queries) ListUploadSessionsForOwner(ctx context.Context, userID uuid.UU
 			&i.KeyID,
 			&i.KeyCiphertext,
 			&i.HashState,
+			&i.Parts,
 		); err != nil {
 			return nil, err
 		}
@@ -292,7 +325,7 @@ func (q *Queries) LockUploadReservationsForOwner(ctx context.Context, userID str
 }
 
 const lockUploadSessionForOwner = `-- name: LockUploadSessionForOwner :one
-SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state FROM upload_sessions WHERE user_id = $1 AND id = $2 FOR UPDATE
+SELECT id, user_id, connection_id, folder_id, name, content_type, size, received, last_modified, secret_key_id, secret_ciphertext, file_id, created_at, updated_at, encrypted, key_id, key_ciphertext, hash_state, parts FROM upload_sessions WHERE user_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockUploadSessionForOwnerParams struct {
@@ -322,6 +355,7 @@ func (q *Queries) LockUploadSessionForOwner(ctx context.Context, arg LockUploadS
 		&i.KeyID,
 		&i.KeyCiphertext,
 		&i.HashState,
+		&i.Parts,
 	)
 	return i, err
 }

@@ -35,6 +35,8 @@ type Object struct {
 	// Folder marks a folder rather than a file.
 	Folder     bool
 	ModifiedAt time.Time
+	// Properties are the private tags Tributary gave it, which only Tributary can see.
+	Properties map[string]string
 }
 
 // ObjectPage is one page of a listing. NextPageToken is empty on the last page.
@@ -93,6 +95,8 @@ type Resumable struct {
 	Size        int64
 	// Parent is the folder to store it in. Empty means Tributary's own folder.
 	Parent string
+	// Properties are private tags for the object, which a listing returns.
+	Properties map[string]string
 }
 
 // Chunk is one piece of a resumable upload.

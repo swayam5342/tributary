@@ -22,6 +22,8 @@ type transferRecord struct {
 	TargetConnectionID uuid.UUID
 	// Kind is storage.TransferMove or storage.TransferCopy.
 	Kind string
+	// Part is the part of a split file that's moving, or -1 for the whole file.
+	Part int
 }
 
 // pendingRemoval is an old copy still to be deleted.
@@ -49,6 +51,7 @@ func (s *Store) NextTransfer(ctx context.Context) (transferRecord, bool, error) 
 		SourceConnectionID: row.SourceConnectionID,
 		TargetConnectionID: row.TargetConnectionID,
 		Kind:               row.Kind,
+		Part:               int(row.PartIndex),
 	}, true, nil
 }
 
@@ -117,6 +120,57 @@ func (s *Store) FinishTransfer(ctx context.Context, t transferRecord, oldObject,
 		}
 		// A second copy in the account the file just moved to is no longer a second copy.
 		return tx.releaseFileCopy(ctx, t.UserID, t.FileID, &t.TargetConnectionID)
+	})
+}
+
+// FinishPartTransfer points a part at its new copy, in one step with noting that the
+// old one is owed a delete. The first part is also what the file's own row points at.
+func (s *Store) FinishPartTransfer(ctx context.Context, t transferRecord, oldObject, newObject string) error {
+	return s.InTx(ctx, func(tx *Store) error {
+		rows, err := tx.queries.DeleteFileTransfer(ctx, t.ID)
+		if err != nil {
+			return fmt.Errorf("finish transfer: %w", err)
+		}
+		if rows == 0 {
+			return errTransferGone
+		}
+		rows, err = tx.queries.SwapFilePartObjectForOwner(ctx, dbgen.SwapFilePartObjectForOwnerParams{
+			TargetConnectionID: t.TargetConnectionID,
+			NewObjectID:        newObject,
+			UserID:             t.UserID,
+			FileID:             t.FileID,
+			PartIndex:          int32(t.Part), //nolint:gosec // A handful of parts.
+			SourceConnectionID: t.SourceConnectionID,
+			OldObjectID:        oldObject,
+		})
+		if err != nil {
+			return fmt.Errorf("swap part: %w", err)
+		}
+		if rows == 0 {
+			return errTransferGone
+		}
+		if t.Part == 0 {
+			_, err = tx.queries.SwapFileObjectForOwner(ctx, dbgen.SwapFileObjectForOwnerParams{
+				TargetConnectionID: t.TargetConnectionID,
+				NewObjectID:        newObject,
+				UserID:             t.UserID,
+				ID:                 t.FileID,
+				SourceConnectionID: t.SourceConnectionID,
+				OldObjectID:        oldObject,
+			})
+			if err != nil {
+				return fmt.Errorf("swap object: %w", err)
+			}
+		}
+		err = tx.queries.CreatePendingRemoval(ctx, dbgen.CreatePendingRemovalParams{
+			UserID:       t.UserID,
+			ConnectionID: t.SourceConnectionID,
+			ObjectID:     oldObject,
+		})
+		if err != nil {
+			return fmt.Errorf("note old copy: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -260,7 +314,7 @@ func (s *Store) IsObjectRecorded(ctx context.Context, connectionID uuid.UUID, ob
 	if err != nil {
 		return false, fmt.Errorf("check object: %w", err)
 	}
-	return recorded, nil
+	return recorded.Bool, nil
 }
 
 // PendingRemovalsForConnection lists the old copies an account still holds, which a

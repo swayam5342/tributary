@@ -111,22 +111,33 @@ func (s *Service) mirrorFolderMove(ctx context.Context, userID, folderID uuid.UU
 // changeFileInDrive runs a change on a file's object, unless it's someone's own Drive
 // file, which Tributary doesn't touch. It comes first so that a change Drive refuses
 // isn't made in Tributary either, and the two can't drift apart.
-func (s *Service) changeFileInDrive(ctx context.Context, userID uuid.UUID, record fileRecord, change func(stored provider.Provider) error) error {
+//
+// A split file has the change made to each of its parts.
+func (s *Service) changeFileInDrive(ctx context.Context, userID uuid.UUID, record fileRecord, change func(stored provider.Provider, object driveObject) error) error {
 	if record.External {
 		return nil
 	}
-	stored, err := s.openAccount(ctx, userID, record.ConnectionID)
+	objects, err := s.objectsOf(ctx, userID, record)
 	if err != nil {
 		return err
 	}
-	err = change(stored)
-	if errors.Is(err, provider.ErrObjectNotFound) {
-		return ErrObjectMissing
+	for _, object := range objects {
+		stored, err := s.openAccount(ctx, userID, object.connectionID)
+		if err != nil {
+			return err
+		}
+		err = change(stored, object)
+		if errors.Is(err, provider.ErrObjectNotFound) {
+			return ErrObjectMissing
+		}
+		if err != nil && !errors.Is(err, ErrProviderFailed) {
+			return fmt.Errorf("%w: %w", ErrProviderFailed, err)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	if err != nil && !errors.Is(err, ErrProviderFailed) {
-		return fmt.Errorf("%w: %w", ErrProviderFailed, err)
-	}
-	return err
+	return nil
 }
 
 // trashDriveFolders sends a folder to each account's trash. Not deleted outright:
