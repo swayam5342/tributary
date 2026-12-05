@@ -2,6 +2,8 @@
 
 import { useState, useSyncExternalStore } from "react";
 
+import { highlight } from "@/lib/highlight";
+
 export type Sample = { label: string; code: string };
 
 const KEY = "tributary.language";
@@ -61,7 +63,7 @@ export function CodeTabs({ samples }: { samples: Sample[] }) {
         </button>
       </div>
       <pre tabIndex={0}>
-        <code>{shown.code}</code>
+        <code>{highlight(shown.code, shown.label)}</code>
       </pre>
     </div>
   );
