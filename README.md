@@ -341,7 +341,7 @@ web/src              The React app, organized by feature
 web/server           The production web server
 ```
 
-Each backend feature has a `handler.go` for HTTP, a `service.go` for rules and a `store.go` for the database. [`CLAUDE.md`](CLAUDE.md) explains the design in full, including the reasoning behind the less obvious decisions.
+Each backend feature has a `handler.go` for HTTP, a `service.go` for rules and a `store.go` for the database.
 
 </details>
 
