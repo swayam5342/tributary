@@ -11,12 +11,12 @@ const FEATURES = [
   { name: "Keep things tidy", text: "Real folders, stars, recent files, keyboard shortcuts, drag and drop, and a trash with Undo.", image: "/media/list.webp", alt: "Files in a list showing size, account and date" },
   { name: "Find duplicates", text: "See files with the same content, wherever they are, and how much space you'd get back. It goes by each file's hash, so nothing has to be downloaded.", image: "/media/duplicates.webp", alt: "Two copies of a file listed with how much space could be freed" },
   { name: "Catch problems early", text: "Tributary tells you when a file goes missing or changes in Drive, and can read files back on a schedule to confirm they're intact. You choose how often and how much, or turn it off.", image: "/media/checks.webp", alt: "The file checks card on the Storage page" },
-  { name: "Keep a second copy", text: "Ask for a copy of a file or folder in another of your accounts. If an account fails or loses a file, it's read from the copy, and removing an account keeps every file that has one." },
-  { name: "Store files bigger than any account", text: "Turn on splitting, and a file too big for any one account is stored in parts across several, so all your free space counts. Keep a copy of it, and every part is copied to a different account." },
-  { name: "Recover from a lost database", text: "A sync brings your files and folders back from Drive, along with files you added from Drive, second copies and split files, from small private tags Tributary keeps on them." },
+  { name: "Keep a second copy", text: "Ask for a copy of a file or folder in another of your accounts. If an account fails or loses a file, it's read from the copy, and removing an account keeps every file that has one.", image: "/media/copies.webp", alt: "A map open in the viewer, with its copy in a second account listed in the details" },
+  { name: "Store files bigger than any account", text: "Turn on splitting, and a file too big for any one account is stored in parts across several, so all your free space counts. Keep a copy of it, and every part is copied to a different account.", image: "/media/split.webp", alt: "An 18 GB file in the list, stored in two parts across accounts" },
+  { name: "Recover from a lost database", text: "A sync brings your files and folders back from Drive, along with files you added from Drive, second copies and split files, from small private tags Tributary keeps on them.", image: "/media/recovery.webp", alt: "The server status page, with the file sync that runs every 5 minutes" },
   { name: "Share one file", text: "Make a public Google link for a single file, choose whether people can edit, and set when it ends. It's off until the admin turns it on.", image: "/media/link.webp", alt: "The Google link dialog with a choice of role and expiry" },
   { name: "Move between accounts", text: "Rebalance your accounts, or empty one before unlinking it. Each copy is checked before the old one goes.", image: "/media/storage.webp", alt: "Three accounts on the Storage page with files moving between them" },
-  { name: "Sign in with two factors", text: "Add an authenticator app to your account, with recovery codes in case you lose your phone." },
+  { name: "Sign in with two factors", text: "Add an authenticator app to your account, with recovery codes in case you lose your phone.", image: "/media/two-factor.webp", alt: "The dialog for turning on two-factor sign-in, with a QR code to scan" },
   { name: "Use it on your phone", text: "The whole app works on a small screen, in light or dark.", image: "/media/phone.webp", alt: "The file browser on a phone" },
   { name: "Script it with a key", text: "Upload, read and organize files from your own code with a scoped API key.", image: "/media/files-dark.webp", alt: "The Tributary file browser", link: "/api-guide" },
 ];
@@ -51,7 +51,7 @@ export function FeaturesMenu() {
                   {link && <Link href={link}>Read the API guide</Link>}
                 </div>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {image && <img src={image} alt={alt} loading="lazy" width={800} height={500} />}
+                <img src={image} alt={alt} loading="lazy" width={800} height={500} />
               </div>
             ) : (
               <button type="button" className="menu-row" onClick={() => setOpen(name)}>

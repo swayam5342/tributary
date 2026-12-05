@@ -28,7 +28,7 @@
 
   const folder = (id, name, parent, days) => ({ id, name, parent_id: parent, encrypted: false, keep_copy: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days) });
   const folders = [
-    folder("survey", "Ganga survey", null, 40),
+    { ...folder("survey", "Ganga survey", null, 40), keep_copy: true },
     folder("work", "Work", null, 30),
     folder("invoices", "Invoices", "work", 20),
     { ...folder("private", "Private", null, 25), encrypted: true },
@@ -52,7 +52,10 @@
     file("inv-1", "Invoice 1041.pdf", 210 * 1024, "application/octet-stream", "none", "creek", "invoices", 20),
     file("inv-2", "Invoice 1042.pdf", 196 * 1024, "application/octet-stream", "none", "north", "invoices", 18),
     file("backup", "Laptop backup.zip", 1.8 * GB, "application/zip", "none", "south", null, 3),
+    // Too big for any one account, so it's split, and parts_in says how much of it each holds.
+    { ...file("scans", "Survey scans, full resolution.zip", 18 * GB, "application/zip", "none", "creek", null, 35), parts: 2, parts_in: { creek: 12 * GB, south: 6 * GB } },
   ].map((f) => ({ ...f, size: Math.round(f.size) }));
+  for (const f of files) if (f.folder_id === "survey") copyNow(f, true);
 
   const state = {
     signedIn: true,
@@ -101,7 +104,9 @@
   const ok = (body, status = 200) => ({ status, body });
 
   const held = (id) => state.uploads.filter((u) => u.connection_id === id && !u.file).reduce((sum, u) => sum + u.size, 0);
-  const used = (a) => Math.round(a.other + files.filter((f) => f.connection_id === a.id).reduce((sum, f) => sum + f.size, 0));
+  // shortcut: a split file's part copies take no space here, fine while the demo starts with none.
+  const stored = (f, a) => (f.parts_in ? (f.parts_in[a.id] ?? 0) : f.connection_id === a.id ? f.size : 0) + (f.copy_connection_id === a.id ? f.size : 0);
+  const used = (a) => Math.round(a.other + files.reduce((sum, f) => sum + stored(f, a), 0));
   const free = (a) => LIMIT - used(a) - held(a.id);
   const publicAccount = ({ other, ...rest }) => rest;
 
@@ -187,6 +192,10 @@
 
   // The demo has no background job, so a copy is made the moment it's asked for.
   function copyNow(target, keep) {
+    if (target.parts) {
+      target.copied_parts = keep ? target.parts : 0;
+      return;
+    }
     target.copy_connection_id = keep ? (accounts.find((a) => a.id !== target.connection_id)?.id ?? null) : null;
   }
 
@@ -200,9 +209,14 @@
 
   /** Empties an account into whichever others have the most room. */
   function moveAll(from) {
-    for (const f of files.filter((item) => item.connection_id === from)) {
+    for (const f of files.filter((item) => item.connection_id === from || item.parts_in?.[from])) {
       const to = accounts.filter((a) => a.id !== from && !a.draining).sort((a, b) => free(b) - free(a))[0];
-      if (to) f.connection_id = to.id;
+      if (!to) continue;
+      if (f.parts_in) {
+        f.parts_in[to.id] = (f.parts_in[to.id] ?? 0) + f.parts_in[from];
+        delete f.parts_in[from];
+      }
+      if (f.connection_id === from) f.connection_id = to.id;
     }
   }
 
@@ -276,7 +290,14 @@
     ["POST", /^\/api\/v1\/auth\/login$/, () => { state.signedIn = true; return ok(user); }],
     ["POST", /^\/api\/v1\/auth\/logout$/, () => { state.signedIn = false; return done(); }],
     ["POST", /^\/api\/v1\/auth\/password$/, () => done()],
-    ["POST", /^\/api\/v1\/auth\/two-factor\/setup$/, () => refused("Two-factor sign-in is off in this demo.")],
+    // A made-up key: it signs nobody in to anything, and any six digits turn it on here.
+    ["POST", /^\/api\/v1\/auth\/two-factor\/setup$/, () => ok({ secret: "TRIBUTARYDEMOKEY", uri: "otpauth://totp/Tributary%20demo:you%40example.com?secret=TRIBUTARYDEMOKEY&issuer=Tributary%20demo" })],
+    ["POST", /^\/api\/v1\/auth\/two-factor\/enable$/, (_, body) => {
+      if (!/^\d{6}$/.test(body.code)) return refused("Type the six digits from your authenticator app.");
+      user.two_factor_enabled = people[0].two_factor_enabled = true;
+      return ok({ codes: ["DEMO-7K2Q-M4XA-9PLC", "DEMO-H8VT-2RWN-5JEB", "DEMO-Q3ZF-6CUK-8DYM", "DEMO-W5NA-4GSP-7TXH", "DEMO-B9LR-3EQV-2MKJ", "DEMO-T6CY-8HFW-4NUA", "DEMO-J2XP-5VDK-9RGE", "DEMO-N7MB-6QTS-3LWC", "DEMO-F4UH-2KYZ-8PAV", "DEMO-R8GE-7NCJ-5XQT"] });
+    }],
+    ["POST", /^\/api\/v1\/auth\/two-factor\/disable$/, () => { user.two_factor_enabled = people[0].two_factor_enabled = false; return done(); }],
     ["POST", /^\/api\/v1\/auth\/google\/link$/, () => refused("Linking a Google account is off in this demo.")],
     ["GET", /^\/api\/v1\/auth\/sessions$/, () => ok([{ id: "this", current: true, user_agent: navigator.userAgent, ip: "127.0.0.1", created_at: earlier(1), last_seen_at: now(), expires_at: earlier(-30) }])],
     ["DELETE", /^\/api\/v1\/auth\/sessions\/[^/]+$/, () => done()],
