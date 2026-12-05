@@ -26,16 +26,16 @@
   ];
   const LIMIT = 15 * GB;
 
-  const folder = (id, name, parent, days) => ({ id, name, parent_id: parent, encrypted: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days) });
+  const folder = (id, name, parent, days) => ({ id, name, parent_id: parent, encrypted: false, keep_copy: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days) });
   const folders = [
-    folder("survey", "Ganga survey", null, 40),
+    { ...folder("survey", "Ganga survey", null, 40), keep_copy: true },
     folder("work", "Work", null, 30),
     folder("invoices", "Invoices", "work", 20),
     { ...folder("private", "Private", null, 25), encrypted: true },
   ];
 
   const file = (id, name, size, type, preview, connection, parent, days) => ({
-    id, external: false, encrypted: false, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
+    id, external: false, encrypted: false, keep_copy: false, copy_connection_id: null, parts: 0, copied_parts: 0, name, size, content_type: type, preview, connection_id: connection, folder_id: parent,
     starred: false, trashed_at: null, created_at: earlier(days), updated_at: earlier(days),
   });
   const files = [
@@ -47,12 +47,15 @@
     file("budget", "Budget 2026.xlsx", 340 * 1024, "application/vnd.ms-excel", "none", "south", "work", 9),
     file("notes", "Meeting notes.docx", 88 * 1024, "application/msword", "none", "north", "work", 6),
     file("rennell-copy", "Rennell, An Actual Survey (copy).jpg", 44 * MB, "image/jpeg", "image", "north", "work", 5),
-    file("survey-notes", "Survey notes.md", 4 * 1024, "text/markdown", "text", "north", "work", 3),
+    file("survey-notes", "Survey notes.md", 3041, "text/markdown", "text", "north", "work", 3),
     { ...file("tax-2025", "Tax return 2025.pdf", 1.2 * MB, "application/pdf", "pdf", "south", "private", 25), encrypted: true },
     file("inv-1", "Invoice 1041.pdf", 210 * 1024, "application/octet-stream", "none", "creek", "invoices", 20),
     file("inv-2", "Invoice 1042.pdf", 196 * 1024, "application/octet-stream", "none", "north", "invoices", 18),
     file("backup", "Laptop backup.zip", 1.8 * GB, "application/zip", "none", "south", null, 3),
+    // Too big for any one account, so it's split, and parts_in says how much of it each holds.
+    { ...file("scans", "Survey scans, full resolution.zip", 18 * GB, "application/zip", "none", "creek", null, 35), parts: 2, parts_in: { creek: 12 * GB, south: 6 * GB } },
   ].map((f) => ({ ...f, size: Math.round(f.size) }));
+  for (const f of files) if (f.folder_id === "survey") copyNow(f, true);
 
   const state = {
     signedIn: true,
@@ -60,11 +63,40 @@
     uploads: [],
     shares: [],
     keys: [],
+    settings: {
+      max_upload_bytes: 10 * GB, google_links_enabled: true, file_checks_enabled: true,
+      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
+    },
+    jobs: Object.fromEntries(
+      ["file_sync", "file_transfers", "share_expiry", "file_check", "quota_sync", "session_cleanup", "upload_cleanup"]
+        .map((name, i) => [name, new Date(Date.now() - (i + 1) * 4 * 60000).toISOString()]),
+    ),
   };
+  // You're the admin, so every page can be seen.
   const user = {
-    id: "demo-user", email: "you@example.com", role: "user", has_password: true, google_linked: false,
-    must_change_password: false, created_at: earlier(90),
+    id: "demo-user", email: "you@example.com", role: "admin", has_password: true, google_linked: false,
+    must_change_password: false, two_factor_enabled: false, created_at: earlier(90),
   };
+
+  const people = [
+    { ...user, linked_accounts: accounts.length },
+    { id: "demo-sam", email: "sam@example.com", role: "user", has_password: true, google_linked: true, must_change_password: false, two_factor_enabled: true, linked_accounts: 2, created_at: earlier(60) },
+    { id: "demo-riya", email: "riya@example.com", role: "user", has_password: true, google_linked: false, must_change_password: true, two_factor_enabled: false, linked_accounts: 0, created_at: earlier(2) },
+  ];
+  // Addresses from the range kept for documentation, so none of them is anyone's.
+  const events = [
+    ["auth.login", "you@example.com", "203.0.113.7", {}, 0.02],
+    ["settings.updated", "you@example.com", "203.0.113.7", { split_files_enabled: true }, 0.4],
+    ["file.shared", "you@example.com", "203.0.113.7", { name: "Rennell, An Actual Survey.jpg", role: "reader" }, 1],
+    ["user.created", "you@example.com", "203.0.113.7", { email: "riya@example.com" }, 2],
+    ["auth.login", "sam@example.com", "198.51.100.24", {}, 3],
+    ["storage.files_transferred", "you@example.com", "203.0.113.7", { files: 4, size_bytes: 1.2 * GB }, 5],
+    ["api_key.created", "sam@example.com", "198.51.100.24", { name: "Nightly backup" }, 8],
+    ["auth.login_failed", null, "192.0.2.51", { email: "admin@example.com" }, 9],
+    ["file.deleted", "you@example.com", "203.0.113.7", { name: "Old draft.docx" }, 12],
+    ["storage.connected", "you@example.com", "203.0.113.7", { account: "little.creek@example.com" }, 30],
+    ["user.registered", "you@example.com", "203.0.113.7", {}, 90],
+  ].map(([action, actor_email, ip, metadata, days], i) => ({ id: 100 - i, action, actor_email, ip, metadata, created_at: earlier(days) }));
 
   const refused = (message) => ({ status: 400, body: { error: { code: "demo", message, request_id: "demo" } } });
   const missing = () => ({ status: 404, body: { error: { code: "not_found", message: "Not found.", request_id: "demo" } } });
@@ -72,7 +104,9 @@
   const ok = (body, status = 200) => ({ status, body });
 
   const held = (id) => state.uploads.filter((u) => u.connection_id === id && !u.file).reduce((sum, u) => sum + u.size, 0);
-  const used = (a) => Math.round(a.other + files.filter((f) => f.connection_id === a.id).reduce((sum, f) => sum + f.size, 0));
+  // shortcut: a split file's part copies take no space here, fine while the demo starts with none.
+  const stored = (f, a) => (f.parts_in ? (f.parts_in[a.id] ?? 0) : f.connection_id === a.id ? f.size : 0) + (f.copy_connection_id === a.id ? f.size : 0);
+  const used = (a) => Math.round(a.other + files.reduce((sum, f) => sum + stored(f, a), 0));
   const free = (a) => LIMIT - used(a) - held(a.id);
   const publicAccount = ({ other, ...rest }) => rest;
 
@@ -133,6 +167,7 @@
       folders: folders.filter((f) => f.parent_id === (folderId ?? null) && !f.trashed_at),
       files: files.filter((f) => f.folder_id === (folderId ?? null) && !f.trashed_at),
       encrypted: path.some((f) => f.encrypted),
+      keeps_copies: path.some((f) => f.keep_copy),
     };
   }
 
@@ -155,18 +190,33 @@
     return total;
   }
 
+  // The demo has no background job, so a copy is made the moment it's asked for.
+  function copyNow(target, keep) {
+    if (target.parts) {
+      target.copied_parts = keep ? target.parts : 0;
+      return;
+    }
+    target.copy_connection_id = keep ? (accounts.find((a) => a.id !== target.connection_id)?.id ?? null) : null;
+  }
+
   function storeUpload(upload) {
     const stored = file(newId(), upload.name, upload.size, upload.content_type || "application/octet-stream", "none", upload.connection_id, upload.folder_id ?? null, 0);
     stored.encrypted = contents(upload.folder_id).encrypted;
+    if (contents(upload.folder_id).keeps_copies) copyNow(stored, true);
     files.push(stored);
     return stored;
   }
 
   /** Empties an account into whichever others have the most room. */
   function moveAll(from) {
-    for (const f of files.filter((item) => item.connection_id === from)) {
+    for (const f of files.filter((item) => item.connection_id === from || item.parts_in?.[from])) {
       const to = accounts.filter((a) => a.id !== from && !a.draining).sort((a, b) => free(b) - free(a))[0];
-      if (to) f.connection_id = to.id;
+      if (!to) continue;
+      if (f.parts_in) {
+        f.parts_in[to.id] = (f.parts_in[to.id] ?? 0) + f.parts_in[from];
+        delete f.parts_in[from];
+      }
+      if (f.connection_id === from) f.connection_id = to.id;
     }
   }
 
@@ -240,6 +290,14 @@
     ["POST", /^\/api\/v1\/auth\/login$/, () => { state.signedIn = true; return ok(user); }],
     ["POST", /^\/api\/v1\/auth\/logout$/, () => { state.signedIn = false; return done(); }],
     ["POST", /^\/api\/v1\/auth\/password$/, () => done()],
+    // A made-up key: it signs nobody in to anything, and any six digits turn it on here.
+    ["POST", /^\/api\/v1\/auth\/two-factor\/setup$/, () => ok({ secret: "TRIBUTARYDEMOKEY", uri: "otpauth://totp/Tributary%20demo:you%40example.com?secret=TRIBUTARYDEMOKEY&issuer=Tributary%20demo" })],
+    ["POST", /^\/api\/v1\/auth\/two-factor\/enable$/, (_, body) => {
+      if (!/^\d{6}$/.test(body.code)) return refused("Type the six digits from your authenticator app.");
+      user.two_factor_enabled = people[0].two_factor_enabled = true;
+      return ok({ codes: ["DEMO-7K2Q-M4XA-9PLC", "DEMO-H8VT-2RWN-5JEB", "DEMO-Q3ZF-6CUK-8DYM", "DEMO-W5NA-4GSP-7TXH", "DEMO-B9LR-3EQV-2MKJ", "DEMO-T6CY-8HFW-4NUA", "DEMO-J2XP-5VDK-9RGE", "DEMO-N7MB-6QTS-3LWC", "DEMO-F4UH-2KYZ-8PAV", "DEMO-R8GE-7NCJ-5XQT"] });
+    }],
+    ["POST", /^\/api\/v1\/auth\/two-factor\/disable$/, () => { user.two_factor_enabled = people[0].two_factor_enabled = false; return done(); }],
     ["POST", /^\/api\/v1\/auth\/google\/link$/, () => refused("Linking a Google account is off in this demo.")],
     ["GET", /^\/api\/v1\/auth\/sessions$/, () => ok([{ id: "this", current: true, user_agent: navigator.userAgent, ip: "127.0.0.1", created_at: earlier(1), last_seen_at: now(), expires_at: earlier(-30) }])],
     ["DELETE", /^\/api\/v1\/auth\/sessions\/[^/]+$/, () => done()],
@@ -307,7 +365,7 @@
       return ok(share);
     }],
     ["DELETE", /^\/api\/v1\/files\/([^/]+)\/share$/, ([, id]) => { state.shares = state.shares.filter((s) => s.file_id !== id); return done(); }],
-    ["GET", /^\/api\/v1\/shares$/, () => ok({ enabled: true, shares: state.shares })],
+    ["GET", /^\/api\/v1\/shares$/, () => ok({ enabled: state.settings.google_links_enabled, shares: state.shares })],
 
     ["POST", /^\/api\/v1\/folders$/, (_, body) => {
       const made = folder(newId(), body.name, body.parent_id ?? null, 0);
@@ -355,7 +413,7 @@
     ["GET", /^\/api\/v1\/zip$/, () => refused("Zip downloads are off in this demo.")],
 
     ["GET", /^\/api\/v1\/transfers$/, () => ok({
-      transfers: [], waiting: 0, waiting_bytes: 0, failed: 0, removing: 0,
+      transfers: [], waiting: 0, waiting_bytes: 0, failed: 0, removing: 0, uncopied: 0,
       accounts: accounts.map((a) => ({ connection_id: a.id, files: files.filter((f) => f.connection_id === a.id).length, external_files: 0 })),
     })],
     ["POST", /^\/api\/v1\/transfers$/, (_, body) => {
@@ -373,7 +431,22 @@
       found.encrypted = body.encrypted;
       return ok(found);
     }],
-    ["GET", /^\/api\/v1\/file-checks$/, () => ok({ enabled: true, every_hours: 6, limit_bytes: 200 * MB, checkable_files: files.length, checked_files: files.length, problems: [] })],
+    ["PUT", /^\/api\/v1\/files\/([^/]+)\/keep-copy$/, ([, id], body) => {
+      const found = files.find((f) => f.id === id);
+      if (!found) return missing();
+      found.keep_copy = body.keep_copy;
+      copyNow(found, body.keep_copy);
+      return ok(found);
+    }],
+    ["PUT", /^\/api\/v1\/folders\/([^/]+)\/keep-copy$/, ([, id], body) => {
+      const found = folders.find((f) => f.id === id);
+      if (!found) return missing();
+      found.keep_copy = body.keep_copy;
+      const inside = (folderId) => folderId && (folderId === id || inside(folders.find((d) => d.id === folderId)?.parent_id));
+      for (const f of files) if (inside(f.folder_id)) copyNow(f, body.keep_copy || contents(f.folder_id).keeps_copies || f.keep_copy);
+      return ok(found);
+    }],
+    ["GET", /^\/api\/v1\/file-checks$/, () => ok({ enabled: state.settings.file_checks_enabled, every_hours: state.settings.file_check_every_hours, limit_bytes: state.settings.file_check_limit_mb * MB, checkable_files: files.length, checked_files: files.length, problems: [] })],
     ["GET", /^\/api\/v1\/uploads$/, () => ok([])],
     ["POST", /^\/api\/v1\/uploads$/, (_, body) => {
       const chosen = choose(body.connection_id, body.size, body.busy_connection_ids);
@@ -390,6 +463,38 @@
       return upload ? ok(upload) : missing();
     }],
     ["DELETE", /^\/api\/v1\/uploads\/([^/]+)$/, ([, id]) => { state.uploads = state.uploads.filter((u) => u.id !== id); return done(); }],
+
+    ["GET", /^\/health$/, () => ok({ status: "ok" })],
+    ["GET", /^\/api\/v1\/admin\/settings$/, () => ok(state.settings)],
+    ["PATCH", /^\/api\/v1\/admin\/settings$/, (_, body) => { Object.assign(state.settings, body); return ok(state.settings); }],
+    ["GET", /^\/api\/v1\/admin\/status$/, () => ok({
+      version: "demo",
+      jobs: Object.entries(state.jobs).map(([name, finished_at]) => ({ name, finished_at, succeeded: true })),
+      accounts: people.reduce((sum, p) => sum + p.linked_accounts, 0),
+      used_bytes: accounts.reduce((sum, a) => sum + used(a), 0) + 61 * GB,
+      unreachable_accounts: [],
+    })],
+    ["POST", /^\/api\/v1\/admin\/jobs\/([^/]+)\/run$/, ([, name]) => { state.jobs[name] = now(); return { status: 202 }; }],
+    ["GET", /^\/api\/v1\/admin\/audit$/, (_, __, query) => {
+      const action = query.get("action");
+      return ok({ events: events.filter((e) => !action || e.action === action), next_before: null });
+    }],
+    ["GET", /^\/api\/v1\/admin\/users$/, () => ok(people)],
+    ["POST", /^\/api\/v1\/admin\/users$/, (_, body) => {
+      const person = {
+        id: newId(), email: body.email, role: "user", has_password: true, google_linked: false,
+        must_change_password: true, two_factor_enabled: false, linked_accounts: 0, created_at: now(),
+      };
+      people.push(person);
+      return ok(person, 201);
+    }],
+    ["DELETE", /^\/api\/v1\/admin\/users\/([^/]+)$/, ([, id]) => {
+      if (id === user.id) return refused("You can't delete your own account.");
+      people.splice(people.findIndex((p) => p.id === id), 1);
+      return done();
+    }],
+    ["DELETE", /^\/api\/v1\/admin\/users\/([^/]+)\/two-factor$/, ([, id]) => { people.find((p) => p.id === id).two_factor_enabled = false; return done(); }],
+    ["POST", /^\/api\/v1\/admin\/users\/([^/]+)\/password$/, ([, id]) => { people.find((p) => p.id === id).must_change_password = true; return done(); }],
   ];
 
   function answer(method, path, query, body) {
@@ -404,13 +509,13 @@
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url, location.href);
     // A file's bytes come from the site, because this only answers in JSON.
-    if (url.origin !== location.origin || !url.pathname.startsWith("/api/") || url.pathname.endsWith("/content")) {
+    if (url.origin !== location.origin || !(url.pathname.startsWith("/api/") || url.pathname === "/health") || url.pathname.endsWith("/content")) {
       return realFetch(input, init);
     }
     const text = await request.clone().text();
     const result = answer(request.method, url.pathname, url.searchParams, text ? JSON.parse(text) : undefined);
-    if (result.status === 204) {
-      return new Response(null, { status: 204 });
+    if (result.body === undefined) {
+      return new Response(null, { status: result.status, headers: { "Content-Length": "0" } });
     }
     return new Response(JSON.stringify(result.body), { status: result.status, headers: { "Content-Type": "application/json" } });
   };

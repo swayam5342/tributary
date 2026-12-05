@@ -62,6 +62,26 @@ function GoogleLinks({ enabled }: { enabled: boolean }) {
   );
 }
 
+function SplitFiles({ enabled }: { enabled: boolean }) {
+  const update = useUpdateSettings();
+  return (
+    <section aria-label="Split files" className="space-y-3 rounded-2xl bg-card p-4">
+      <div>
+        <h2 className="font-semibold">Splitting large files is {enabled ? "on" : "off"}</h2>
+        <p className="text-sm text-muted-foreground">
+          A file too big for any one account is stored in parts across several, so the free space in all of them adds
+          up. A split file needs every account it's in unless it keeps a second copy, has no thumbnail or Google link,
+          and can't be moved to another account. Files that fit in one account are never split.
+        </p>
+      </div>
+      <FormError message={update.error?.message} />
+      <Button variant="soft" disabled={update.isPending} onClick={() => update.mutate({ split_files_enabled: !enabled })}>
+        {enabled ? "Turn off splitting" : "Turn on splitting"}
+      </Button>
+    </section>
+  );
+}
+
 function FileChecks({ enabled, hours, megabytes }: { enabled: boolean; hours: number; megabytes: number }) {
   const [everyHours, setEveryHours] = useState(String(hours));
   const [limit, setLimit] = useState(String(megabytes));
@@ -138,6 +158,7 @@ export function SettingsPage() {
       {isError && <FormError message="Settings couldn't be loaded. Reload the page to try again." />}
       {settings && <UploadLimit current={settings.max_upload_bytes} />}
       {settings && <GoogleLinks enabled={settings.google_links_enabled} />}
+      {settings && <SplitFiles enabled={settings.split_files_enabled} />}
       {settings && (
         <FileChecks
           enabled={settings.file_checks_enabled}

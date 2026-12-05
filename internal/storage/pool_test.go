@@ -9,6 +9,7 @@ import (
 
 	"github.com/swayam5342/tributary/internal/db"
 	"github.com/swayam5342/tributary/internal/db/dbtest"
+	"github.com/swayam5342/tributary/internal/provider"
 )
 
 const gib = 1 << 30
@@ -281,5 +282,42 @@ func testPoolUnlimited(t *testing.T, f *fixture) {
 	}
 	if !usage.Unlimited || usage.Used != 6*gib {
 		t.Errorf("usage = %+v", usage)
+	}
+}
+
+func TestPlanParts(t *testing.T) {
+	const mib = 1 << 20
+	account := func(free int64) probed {
+		return probed{record: record{Connection: Connection{ID: uuid.New()}}, quota: provider.Quota{Limit: 1000 * mib, Used: 1000*mib - free}}
+	}
+	small, big, tiny := account(30*mib), account(50*mib), account(5*mib)
+
+	parts, err := planParts([]probed{small, tiny, big}, 70*mib, 8*mib, 16*mib)
+	if err != nil {
+		t.Fatalf("planParts: %v", err)
+	}
+	// The most room goes first, cut to the alignment, and the rest follows on.
+	want := []struct {
+		connection   uuid.UUID
+		offset, size int64
+	}{{big.record.ID, 0, 48 * mib}, {small.record.ID, 48 * mib, 22 * mib}}
+	if len(parts) != len(want) {
+		t.Fatalf("parts = %+v", parts)
+	}
+	for i, w := range want {
+		if parts[i].ConnectionID != w.connection || parts[i].Offset != w.offset || parts[i].Size != w.size {
+			t.Errorf("part %d = %+v, want %+v", i, parts[i], w)
+		}
+	}
+
+	// An account with less than the smallest part is passed over, even if that leaves
+	// the file without room.
+	if _, err := planParts([]probed{big, tiny}, 60*mib, 8*mib, 16*mib); !errors.Is(err, ErrStorageFull) {
+		t.Errorf("too little room: err = %v", err)
+	}
+	// A last part can be smaller than the minimum, because that's all that's left.
+	parts, err = planParts([]probed{big, small}, 52*mib, 8*mib, 16*mib)
+	if err != nil || len(parts) != 2 || parts[1].Size != 4*mib {
+		t.Errorf("short last part: %+v, %v", parts, err)
 	}
 }

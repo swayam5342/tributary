@@ -80,7 +80,7 @@ function removeText(files: AccountFiles | undefined): string {
   if (held === 0) {
     return "Tributary will forget its token. Nothing is stored in it.";
   }
-  return `Tributary will forget its token and stop showing the ${count(held, "file")} stored in it, trash included. They stay in that Drive. To keep them in Tributary, empty the account first.`;
+  return `Tributary will forget its token and stop showing the ${count(held, "file")} stored in it, trash included. They stay in that Drive. Files with a copy in another account carry on from the copy, and so do split files whose parts here have copies. Other split files with a part here leave with it. To keep the rest in Tributary, empty the account first.`;
 }
 
 /** How uploads choose an account. With one account there's nothing to choose. */
@@ -308,7 +308,8 @@ function MoveRow({ transfer, active, emails }: { transfer: Transfer; active: boo
   const cancel = useCancelTransfer();
   const failed = transfer.status === "failed";
   const percent = transfer.size > 0 ? Math.round((transfer.copied / transfer.size) * 100) : 0;
-  const route = `${emails.get(transfer.source_connection_id) ?? "Unknown account"} to ${emails.get(transfer.target_connection_id) ?? "Unknown account"}`;
+  const verb = transfer.kind === "copy" ? "copying" : "moving";
+  const route = `${transfer.kind === "copy" ? "Copy, " : ""}${emails.get(transfer.source_connection_id) ?? "Unknown account"} to ${emails.get(transfer.target_connection_id) ?? "Unknown account"}`;
   return (
     <li className="space-y-1">
       <div className="flex items-center justify-between gap-3 text-[13px]">
@@ -316,7 +317,7 @@ function MoveRow({ transfer, active, emails }: { transfer: Transfer; active: boo
         <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
           {failed ? "Failed" : active ? `${percent}%` : "Waiting"}
           <RowButton
-            label={`${failed ? "Clear" : "Cancel"} moving ${transfer.name}`}
+            label={`${failed ? "Clear" : "Cancel"} ${verb} ${transfer.name}`}
             disabled={cancel.isPending}
             onClick={() => cancel.mutate(transfer.id)}
           >
@@ -340,14 +341,14 @@ function MoveRow({ transfer, active, emails }: { transfer: Transfer; active: boo
 function Moves({ queue }: { queue: TransferQueue | undefined }) {
   const retry = useRetryTransfers();
   const { data: connections } = useQuery(connectionsQuery);
-  if (!queue || (queue.transfers.length === 0 && queue.removing === 0)) {
+  if (!queue || (queue.transfers.length === 0 && queue.removing === 0 && queue.uncopied === 0)) {
     return null;
   }
   const emails = new Map(connections?.map((c) => [c.id, c.summary]));
   const active = queue.transfers.find((transfer) => transfer.status === "waiting");
   const parts = [];
   if (queue.waiting > 0) {
-    parts.push(`${count(queue.waiting, "file")} to move, ${formatBytes(queue.waiting_bytes)}`);
+    parts.push(`${count(queue.waiting, "file")} waiting, ${formatBytes(queue.waiting_bytes)}`);
   }
   if (queue.failed > 0) {
     parts.push(`${queue.failed} failed`);
@@ -355,16 +356,20 @@ function Moves({ queue }: { queue: TransferQueue | undefined }) {
   if (queue.removing > 0) {
     parts.push(queue.removing === 1 ? "1 old copy to remove" : `${queue.removing} old copies to remove`);
   }
+  // Ones with no room yet, or no other account to go to. They're tried again on their own.
+  if (queue.uncopied > 0) {
+    parts.push(`${count(queue.uncopied, "file")} still without a copy`);
+  }
   return (
-    <section aria-label="Moving files" className="rounded-[14px] bg-card p-3.5">
+    <section aria-label="Moving and copying files" className="rounded-[14px] bg-card p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-semibold">Moving files</h2>
+          <h2 className="font-semibold">Moving and copying files</h2>
           <p className="text-[13px] text-muted-foreground">{parts.join(", ")}</p>
         </div>
         {queue.failed > 0 && (
           <Button variant="soft" size="sm" disabled={retry.isPending} onClick={() => retry.mutate()}>
-            Try failed moves again
+            Try failed ones again
           </Button>
         )}
       </div>

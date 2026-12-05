@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, MoreVertical, Trash2, UserPlus } from "lucide-react";
+import { KeyRound, MoreVertical, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import type { components } from "@/api/schema";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, FormError } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -15,11 +16,15 @@ import {
 import { meQuery } from "@/features/auth/queries";
 import { formatDate } from "@/lib/format";
 
-import { useCreateUser, useDeleteUser, useResetUserPassword, usersQuery } from "../queries";
+import { useCreateUser, useDeleteUser, useResetUserPassword, useResetUserTwoFactor, usersQuery } from "../queries";
 
 type ManagedUser = components["schemas"]["ManagedUser"];
 
-type Action = { type: "add" } | { type: "password"; user: ManagedUser } | { type: "delete"; user: ManagedUser };
+type Action =
+  | { type: "add" }
+  | { type: "password"; user: ManagedUser }
+  | { type: "two-factor"; user: ManagedUser }
+  | { type: "delete"; user: ManagedUser };
 
 const TEMPORARY_HINT = "At least 12 characters. Give it to them yourself; they replace it when they sign in.";
 
@@ -125,6 +130,21 @@ function SetPasswordDialog({ user, onClose }: { user: ManagedUser; onClose: () =
   );
 }
 
+function ResetTwoFactorDialog({ user, onClose }: { user: ManagedUser; onClose: () => void }) {
+  const reset = useResetUserTwoFactor();
+  return (
+    <ConfirmDialog
+      title={`Turn off two-factor sign-in for ${user.email}?`}
+      text="Do this only when they've lost their authenticator and their recovery codes. Their password alone will get them in, and they can turn it on again from their account page."
+      action="Turn off"
+      pending={reset.isPending}
+      error={reset.error?.message}
+      onConfirm={() => reset.mutate(user.id, { onSuccess: onClose })}
+      onClose={onClose}
+    />
+  );
+}
+
 function DeleteUserDialog({ user, onClose }: { user: ManagedUser; onClose: () => void }) {
   const remove = useDeleteUser();
   const [typed, setTyped] = useState("");
@@ -170,10 +190,13 @@ function statusText(user: ManagedUser): string {
   if (user.must_change_password) {
     return "Hasn't chosen a password yet";
   }
-  if (user.linked_accounts === 0) {
-    return "No accounts linked";
-  }
-  return user.linked_accounts === 1 ? "1 account linked" : `${user.linked_accounts} accounts linked`;
+  const accounts =
+    user.linked_accounts === 0
+      ? "No accounts linked"
+      : user.linked_accounts === 1
+        ? "1 account linked"
+        : `${user.linked_accounts} accounts linked`;
+  return user.two_factor_enabled ? `${accounts}, two-factor on` : accounts;
 }
 
 function UserRow({ user, isMe, onAction }: { user: ManagedUser; isMe: boolean; onAction: (action: Action) => void }) {
@@ -203,6 +226,12 @@ function UserRow({ user, isMe, onAction }: { user: ManagedUser; isMe: boolean; o
                 <KeyRound />
                 Set a password
               </DropdownMenuItem>
+              {user.two_factor_enabled && (
+                <DropdownMenuItem onSelect={() => onAction({ type: "two-factor", user })}>
+                  <ShieldOff />
+                  Turn off two-factor
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => onAction({ type: "delete", user })}>
                 <Trash2 />
                 Delete user
@@ -252,6 +281,7 @@ export function UsersPage() {
       )}
       {action?.type === "add" && <AddUserDialog onClose={close} />}
       {action?.type === "password" && <SetPasswordDialog user={action.user} onClose={close} />}
+      {action?.type === "two-factor" && <ResetTwoFactorDialog user={action.user} onClose={close} />}
       {action?.type === "delete" && <DeleteUserDialog user={action.user} onClose={close} />}
     </div>
   );

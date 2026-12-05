@@ -80,8 +80,10 @@ type fakeFile struct {
 	Trashed      bool     `json:"trashed"`
 	Md5Checksum  string   `json:"md5Checksum,omitempty"`
 	WebViewLink  string   `json:"webViewLink,omitempty"`
-	body         []byte
-	discarded    int64
+	// AppProperties are private to the app that set them.
+	AppProperties map[string]string `json:"appProperties,omitempty"`
+	body          []byte
+	discarded     int64
 }
 
 func newFakeDrive(t *testing.T) *fakeDrive {
@@ -301,6 +303,8 @@ func (f *fakeDrive) update(w http.ResponseWriter, r *http.Request) {
 	var change struct {
 		Name    string `json:"name"`
 		Trashed bool   `json:"trashed"`
+		// A null entry removes that tag.
+		AppProperties map[string]*string `json:"appProperties"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&change); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -311,6 +315,16 @@ func (f *fakeDrive) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if change.Trashed {
 		file.Trashed = true
+	}
+	for key, value := range change.AppProperties {
+		if value == nil {
+			delete(file.AppProperties, key)
+			continue
+		}
+		if file.AppProperties == nil {
+			file.AppProperties = map[string]string{}
+		}
+		file.AppProperties[key] = *value
 	}
 	query := r.URL.Query()
 	if remove := query.Get("removeParents"); remove != "" {

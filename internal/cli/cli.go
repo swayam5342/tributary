@@ -33,6 +33,7 @@ Users
   create-user <email>          Add a user and print a temporary password
   delete-user <email> --yes    Delete a user. Leave off --yes to see what that does
   reset-password <email>       Print a temporary password, for someone locked out
+  reset-2fa <email>            Turn off two-factor sign-in, for someone who lost their codes
   transfer-admin <email>       Hand the admin role to someone else
 
 Settings
@@ -97,6 +98,8 @@ It can't be undone. To go ahead:
 		return deleteUser(ctx, d, rest[0], out)
 	case name == "reset-password" && len(rest) == 1:
 		return resetPassword(ctx, d, rest[0], out)
+	case name == "reset-2fa" && len(rest) == 1:
+		return resetTwoFactor(ctx, d, rest[0], out)
 	case name == "transfer-admin" && len(rest) == 1:
 		return transferAdmin(ctx, d, rest[0], out)
 	case name == "links" && len(rest) <= 1:
@@ -186,10 +189,14 @@ func users(ctx context.Context, d Deps, out io.Writer) error {
 	table := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	row(table, "EMAIL\tROLE\tACCOUNTS\tNOTE\n")
 	for _, user := range everyone {
-		note := ""
+		var notes []string
 		if user.MustChangePassword {
-			note = "has a temporary password"
+			notes = append(notes, "has a temporary password")
 		}
+		if user.TwoFactorEnabled {
+			notes = append(notes, "two-factor on")
+		}
+		note := strings.Join(notes, ", ")
 		row(table, "%s\t%s\t%d\t%s\n", user.Email, user.Role, user.LinkedAccounts, note)
 	}
 	return table.Flush()
@@ -218,6 +225,14 @@ func resetPassword(ctx context.Context, d Deps, email string, out io.Writer) err
 		return fmt.Errorf("reset password: %w", err)
 	}
 	_, err = fmt.Fprintf(out, "Temporary password for %s: %s\nIt must be changed at the next sign-in.\n", email, password)
+	return err
+}
+
+func resetTwoFactor(ctx context.Context, d Deps, email string, out io.Writer) error {
+	if err := d.Auth.ResetTwoFactorFromCLI(ctx, email); err != nil {
+		return fmt.Errorf("reset two-factor: %w", err)
+	}
+	_, err := fmt.Fprintf(out, "Two-factor sign-in is off for %s. They can sign in with their password and turn it on again.\n", email)
 	return err
 }
 

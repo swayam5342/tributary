@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/swayam5342/tributary/internal/db/dbgen"
+	"github.com/swayam5342/tributary/internal/provider"
 	"github.com/swayam5342/tributary/internal/secrets"
 )
 
@@ -21,9 +22,27 @@ type uploadRecord struct {
 	contentType string
 	sealed      *secrets.Sealed
 	fileID      *uuid.UUID
-	// fileKey and hashState are only for encrypted files. See sealed.go.
+	// fileKey is only for encrypted files. See sealed.go. hashState is the running hash
+	// of the content, for files whose account can't report one.
 	fileKey   *secrets.Sealed
 	hashState []byte
+	// parts are a split upload's, in order. partCount says how many there should be: a
+	// part goes with its account, and the upload can't finish without it.
+	parts     []uploadPart
+	partCount int
+}
+
+// uploadPart is one part of a split upload. Offset and Size are of the stored bytes.
+// objectID is set once the part has finished.
+type uploadPart struct {
+	id           uuid.UUID
+	index        int
+	connectionID uuid.UUID
+	offset       int64
+	size         int64
+	sealed       *secrets.Sealed
+	objectID     string
+	checksum     string
 }
 
 func toUploadRecord(row dbgen.UploadSession) uploadRecord {
@@ -42,6 +61,7 @@ func toUploadRecord(row dbgen.UploadSession) uploadRecord {
 		contentType: row.ContentType,
 		fileKey:     sealedKey(row.KeyID, row.KeyCiphertext),
 		hashState:   row.HashState,
+		partCount:   int(row.Parts),
 	}
 	if row.FolderID.Valid {
 		r.FolderID = &row.FolderID.UUID
@@ -55,10 +75,40 @@ func toUploadRecord(row dbgen.UploadSession) uploadRecord {
 	return r
 }
 
-// withFile fills in the file of a finished upload.
-func (s *Store) withFile(ctx context.Context, userID uuid.UUID, r uploadRecord) (uploadRecord, error) {
-	if r.fileID == nil {
+// withParts fills in a split upload's parts.
+func (s *Store) withParts(ctx context.Context, userID uuid.UUID, r uploadRecord) (uploadRecord, error) {
+	if r.partCount == 0 {
 		return r, nil
+	}
+	rows, err := s.queries.ListUploadPartsForOwner(ctx, dbgen.ListUploadPartsForOwnerParams{UserID: userID, UploadID: r.ID})
+	if err != nil {
+		return uploadRecord{}, fmt.Errorf("list upload parts: %w", err)
+	}
+	r.parts = make([]uploadPart, 0, len(rows))
+	for _, row := range rows {
+		part := uploadPart{
+			id:           row.ID,
+			index:        int(row.PartIndex),
+			connectionID: row.ConnectionID,
+			offset:       row.StartOffset,
+			size:         row.Size,
+			objectID:     row.ObjectID.String,
+			checksum:     row.Checksum,
+		}
+		if row.SecretKeyID.Valid {
+			part.sealed = &secrets.Sealed{KeyID: row.SecretKeyID.String, Ciphertext: row.SecretCiphertext}
+		}
+		r.parts = append(r.parts, part)
+	}
+	r.PartEnd = r.partEnd()
+	return r, nil
+}
+
+// withFile fills in the file of a finished upload, and the parts of a split one.
+func (s *Store) withFile(ctx context.Context, userID uuid.UUID, r uploadRecord) (uploadRecord, error) {
+	r, err := s.withParts(ctx, userID, r)
+	if err != nil || r.fileID == nil {
+		return r, err
 	}
 	file, err := s.FileForOwner(ctx, userID, *r.fileID)
 	if err != nil {
@@ -101,9 +151,44 @@ func (s *Store) ListUploadSessionsForOwner(ctx context.Context, userID uuid.UUID
 	}
 	records := make([]uploadRecord, 0, len(rows))
 	for _, row := range rows {
-		records = append(records, toUploadRecord(row))
+		r, err := s.withParts(ctx, userID, toUploadRecord(row))
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, r)
 	}
 	return records, nil
+}
+
+// SetUploadPartSecretForOwner saves a part's sealed address.
+func (s *Store) SetUploadPartSecretForOwner(ctx context.Context, userID, partID uuid.UUID, sealed secrets.Sealed) error {
+	rows, err := s.queries.SetUploadPartSecretForOwner(ctx, dbgen.SetUploadPartSecretForOwnerParams{
+		UserID:           userID,
+		ID:               partID,
+		SecretKeyID:      pgtype.Text{String: sealed.KeyID, Valid: true},
+		SecretCiphertext: sealed.Ciphertext,
+	})
+	if err != nil {
+		return fmt.Errorf("save upload part address: %w", err)
+	}
+	if rows == 0 {
+		return ErrUploadNotFound
+	}
+	return nil
+}
+
+// FinishUploadPartForOwner saves a finished part's object and forgets its address.
+func (s *Store) FinishUploadPartForOwner(ctx context.Context, userID, partID uuid.UUID, object provider.Object) error {
+	err := s.queries.FinishUploadPartForOwner(ctx, dbgen.FinishUploadPartForOwnerParams{
+		UserID:   userID,
+		ID:       partID,
+		ObjectID: pgtype.Text{String: object.ID, Valid: true},
+		Checksum: object.Checksum,
+	})
+	if err != nil {
+		return fmt.Errorf("finish upload part: %w", err)
+	}
+	return nil
 }
 
 // SetUploadSecretForOwner saves a session's sealed address.
@@ -166,7 +251,11 @@ func (s *Store) ListStaleUploadSessions(ctx context.Context, cutoff time.Time) (
 	}
 	records := make([]uploadRecord, 0, len(rows))
 	for _, row := range rows {
-		records = append(records, toUploadRecord(row))
+		r := toUploadRecord(row)
+		if r, err = s.withParts(ctx, r.userID, r); err != nil {
+			return nil, err
+		}
+		records = append(records, r)
 	}
 	return records, nil
 }

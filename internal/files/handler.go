@@ -51,6 +51,7 @@ const (
 	codeOffsetMismatch      = "offset_mismatch"
 	codeUploadExpired       = "upload_expired"
 	codeFileEncrypted       = "file_encrypted"
+	codeSplitFile           = "split_file"
 )
 
 // contentPolicy goes on every response that carries a user's file, so that even
@@ -133,10 +134,11 @@ func (h *Handler) ListFolder(w http.ResponseWriter, r *http.Request, params apig
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, apigen.FolderContents{
-		Path:      toAPIFolders(contents.Path),
-		Folders:   toAPIFolders(contents.Folders),
-		Files:     toAPIFiles(contents.Files),
-		Encrypted: contents.Encrypted,
+		Path:        toAPIFolders(contents.Path),
+		Folders:     toAPIFolders(contents.Folders),
+		Files:       toAPIFiles(contents.Files),
+		Encrypted:   contents.Encrypted,
+		KeepsCopies: contents.KeepsCopies,
 	})
 }
 
@@ -394,6 +396,34 @@ func (h *Handler) SetFolderEncryption(w http.ResponseWriter, r *http.Request, id
 	httpx.WriteJSON(w, http.StatusOK, toAPIFolder(folder))
 }
 
+// SetFolderKeepCopy implements apigen.ServerInterface.
+func (h *Handler) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	var body apigen.KeepCopy
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	folder, err := h.service.SetFolderKeepCopy(r.Context(), userID(r), id, body.KeepCopy)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toAPIFolder(folder))
+}
+
+// SetFileKeepCopy implements apigen.ServerInterface.
+func (h *Handler) SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	var body apigen.KeepCopy
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	file, err := h.service.SetFileKeepCopy(r.Context(), userID(r), id, body.KeepCopy)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toAPIFile(file))
+}
+
 // CreateFolder implements apigen.ServerInterface.
 func (h *Handler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 	var body apigen.FolderInput
@@ -535,6 +565,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidTransfer, "Choose between 1 and 200 files to move.")
 	case errors.Is(err, ErrTransferNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, codeTransferNotFound, "That move isn't in the queue any more.")
+	case errors.Is(err, ErrSplitFile):
+		httpx.WriteError(w, r, http.StatusConflict, codeSplitFile, "This file is split across accounts, so it can't do that.")
 	case errors.Is(err, ErrFileEncrypted):
 		httpx.WriteError(w, r, http.StatusConflict, codeFileEncrypted, "Google only has this file encrypted, so a link to it couldn't be opened.")
 	case errors.Is(err, ErrExternalFile):
@@ -570,19 +602,23 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 func toAPIFile(f File) apigen.File {
 	return apigen.File{
-		Id:           f.ID,
-		Name:         f.Name,
-		Size:         f.Size,
-		ContentType:  f.ContentType,
-		External:     f.External,
-		Starred:      f.Starred,
-		Preview:      previewOf(f.ContentType, f.Name),
-		Encrypted:    f.Encrypted,
-		ConnectionId: f.ConnectionID,
-		FolderId:     f.FolderID,
-		TrashedAt:    f.TrashedAt,
-		CreatedAt:    f.CreatedAt,
-		UpdatedAt:    f.UpdatedAt,
+		Id:               f.ID,
+		Name:             f.Name,
+		Size:             f.Size,
+		ContentType:      f.ContentType,
+		External:         f.External,
+		Starred:          f.Starred,
+		Preview:          previewOf(f.ContentType, f.Name),
+		Encrypted:        f.Encrypted,
+		Parts:            f.Parts,
+		CopiedParts:      f.CopiedParts,
+		KeepCopy:         f.KeepCopy,
+		CopyConnectionId: f.CopyConnectionID,
+		ConnectionId:     f.ConnectionID,
+		FolderId:         f.FolderID,
+		TrashedAt:        f.TrashedAt,
+		CreatedAt:        f.CreatedAt,
+		UpdatedAt:        f.UpdatedAt,
 	}
 }
 
@@ -600,6 +636,7 @@ func toAPIFolder(f Folder) apigen.Folder {
 		Name:      f.Name,
 		ParentId:  f.ParentID,
 		Encrypted: f.Encrypted,
+		KeepCopy:  f.KeepCopy,
 		TrashedAt: f.TrashedAt,
 		CreatedAt: f.CreatedAt,
 		UpdatedAt: f.UpdatedAt,

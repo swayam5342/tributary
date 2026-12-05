@@ -60,6 +60,20 @@ func TestSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("splitting files starts off and can be turned on", func(t *testing.T) {
+		before, err := service.Settings(ctx)
+		if err != nil || before.SplitFiles {
+			t.Fatalf("Settings = %+v, %v", before, err)
+		}
+		on := true
+		if got, err := service.UpdateSettings(ctx, actor, "203.0.113.7", Update{SplitFiles: &on}); err != nil || !got.SplitFiles {
+			t.Fatalf("UpdateSettings = %+v, %v", got, err)
+		}
+		if stored, err := NewStore(pool).SplitFilesEnabled(ctx); err != nil || !stored {
+			t.Errorf("SplitFilesEnabled = %v, %v", stored, err)
+		}
+	})
+
 	t.Run("file checks start on and can be turned off", func(t *testing.T) {
 		before, err := service.Settings(ctx)
 		if err != nil {

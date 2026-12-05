@@ -18,6 +18,7 @@ import {
   useRevokeSession,
 } from "../queries";
 import { APIKeysSection } from "./api-keys-section";
+import { TwoFactorSection } from "./two-factor-section";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -193,6 +194,9 @@ export function AccountPage({
             <GoogleSection linked={user.google_linked} justLinked={linked === "google"} />
           </Section>
         )}
+        <Section title="Two-factor sign-in">
+          <TwoFactorSection enabled={user.two_factor_enabled} hasPassword={user.has_password} />
+        </Section>
         <Section title="Devices">
           <Sessions />
         </Section>

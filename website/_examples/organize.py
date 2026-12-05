@@ -1,27 +1,13 @@
 import os
 import requests
 
-base = os.environ["TRIBUTARY_URL"]
-headers = {"Authorization": f"Bearer {os.environ['TRIBUTARY_KEY']}"}
+base = os.environ["TRIBUTARY_URL"] + "/api/v1"
+api = requests.Session()
+api.headers["Authorization"] = "Bearer " + os.environ["TRIBUTARY_KEY"]
+api.hooks["response"].append(lambda response, **_: response.raise_for_status())  # stop on any error
 
 file_id = os.environ["FILE_ID"]
 
-folder = requests.post(
-    f"{base}/api/v1/folders",
-    headers=headers,
-    json={"name": "Reports", "parent_id": None},
-)
-folder.raise_for_status()
-folder_id = folder.json()["id"]
-
-requests.post(
-    f"{base}/api/v1/files/{file_id}/move",
-    headers=headers,
-    json={"folder_id": folder_id},
-).raise_for_status()
-
-requests.patch(
-    f"{base}/api/v1/files/{file_id}",
-    headers=headers,
-    json={"name": "March report.pdf"},
-).raise_for_status()
+folder = api.post(f"{base}/folders", json={"name": "Reports", "parent_id": None}).json()
+api.post(f"{base}/files/{file_id}/move", json={"folder_id": folder["id"]})
+api.patch(f"{base}/files/{file_id}", json={"name": "March report.pdf"})

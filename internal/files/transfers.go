@@ -74,6 +74,8 @@ type Transfer struct {
 	SourceConnectionID uuid.UUID
 	TargetConnectionID uuid.UUID
 	Failure            string
+	// Copy says it's making a second copy, which leaves the file where it is.
+	Copy bool
 }
 
 // AccountFiles says what an account holds. External files are the ones that can't move.
@@ -91,6 +93,8 @@ type TransferQueue struct {
 	Failed       int64
 	Removing     int64
 	Accounts     []AccountFiles
+	// Uncopied is how many files want a second copy and don't have one yet.
+	Uncopied int64
 }
 
 // TransferResult says how a request went. Skipped files stay where they are.
@@ -102,6 +106,7 @@ type TransferResult struct {
 // TransferRun says what one run of the background job did.
 type TransferRun struct {
 	Moved    int
+	Copied   int
 	Failed   int
 	Removed  int
 	Failures []error
@@ -126,6 +131,10 @@ func (s *Service) TransferFiles(ctx context.Context, userID uuid.UUID, ids []uui
 		}
 		if record.External {
 			return TransferResult{}, ErrExternalFile
+		}
+		// Its parts move on their own, when an account is emptied.
+		if record.Parts > 0 {
+			return TransferResult{}, ErrSplitFile
 		}
 		// A move gives a file a new address, so its link would silently stop working.
 		if _, shared, err := s.store.ShareForOwner(ctx, userID, id); err != nil {
@@ -189,9 +198,19 @@ func (s *Service) EmptyConnection(ctx context.Context, userID, connectionID uuid
 		switch {
 		case record.External:
 			result.Skipped++
+		case record.Parts > 0:
+			// Its parts are listed below, each where it really is.
 		case !waiting[record.ID]:
 			moving = append(moving, storage.TransferFile{ID: record.ID, Source: connectionID, Size: record.Size})
 		}
+	}
+	parts, err := s.store.PartsOnConnectionForOwner(ctx, userID, connectionID)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	for _, part := range parts {
+		index := int32(part.index) //nolint:gosec // A handful of parts.
+		moving = append(moving, storage.TransferFile{ID: part.fileID, Source: connectionID, Size: part.size, Part: &index})
 	}
 	result.Queued, err = s.providers.ReserveTransfers(ctx, userID, storage.TransferRequest{Drain: &connectionID, Files: moving})
 	if err != nil {
@@ -229,11 +248,15 @@ func (s *Service) CancelTransfer(ctx context.Context, userID, id uuid.UUID) erro
 	return s.store.DeleteTransferForOwner(ctx, userID, id)
 }
 
-// RunTransfers moves what's waiting, one file at a time, and deletes old copies that
-// are due. It's the background job's, so it goes through every user's queue.
+// RunTransfers queues the second copies that are wanted, moves and copies what's
+// waiting, one file at a time, and deletes old copies that are due. It's the background
+// job's, so it goes through every user's queue.
 func (s *Service) RunTransfers(ctx context.Context) (TransferRun, error) {
 	var run TransferRun
 	stop := time.Now().Add(transferRunLimit)
+	if err := s.planCopies(ctx); err != nil {
+		return run, err
+	}
 	for {
 		if err := s.finishRemovals(ctx, &run); err != nil {
 			return run, err
@@ -252,9 +275,22 @@ func (s *Service) RunTransfers(ctx context.Context) (TransferRun, error) {
 }
 
 func (s *Service) runTransfer(ctx context.Context, t transferRecord, run *TransferRun) error {
-	err := s.moveFile(ctx, t)
+	var err error
+	switch {
+	case t.Kind == storage.TransferCopy && t.Part >= 0:
+		err = s.makePartCopy(ctx, t)
+	case t.Kind == storage.TransferCopy:
+		err = s.makeCopy(ctx, t)
+	case t.Part >= 0:
+		err = s.movePart(ctx, t)
+	default:
+		err = s.moveFile(ctx, t)
+	}
 	var failure *transferFailure
 	switch {
+	case err == nil && t.Kind == storage.TransferCopy:
+		run.Copied++
+		return nil
 	case err == nil:
 		run.Moved++
 		return nil
@@ -309,7 +345,7 @@ func (s *Service) moveFile(ctx context.Context, t transferRecord) error {
 	if err != nil {
 		return failed(failureTarget, err)
 	}
-	copied, err := s.copyObject(ctx, t, record, from, to, source, parent)
+	copied, err := s.copyObject(ctx, t, from, to, source, provider.Resumable{Name: record.Name, ContentType: storedType(record), Parent: parent})
 	if err != nil {
 		return err
 	}
@@ -350,15 +386,17 @@ func discard(ctx context.Context, to provider.Provider, id string) error {
 	return deleteObject(cleanup, to, id)
 }
 
-func (s *Service) copyObject(ctx context.Context, t transferRecord, record fileRecord, from, to provider.Provider, source provider.Object, parent string) (provider.Object, error) {
+// copyObject streams an object to another account, as target describes it.
+func (s *Service) copyObject(ctx context.Context, t transferRecord, from, to provider.Provider, source provider.Object, target provider.Resumable) (provider.Object, error) {
 	if source.Size == 0 {
-		object, err := to.Put(ctx, provider.Upload{Name: record.Name, ContentType: storedType(record), Parent: parent, Body: strings.NewReader("")})
+		object, err := to.Put(ctx, provider.Upload{Name: target.Name, ContentType: target.ContentType, Parent: target.Parent, Body: strings.NewReader("")})
 		if err != nil {
 			return provider.Object{}, failed(failureTarget, err)
 		}
 		return object, nil
 	}
-	session, err := to.BeginResumable(ctx, provider.Resumable{Name: record.Name, ContentType: storedType(record), Size: source.Size, Parent: parent})
+	target.Size = source.Size
+	session, err := to.BeginResumable(ctx, target)
 	if err != nil {
 		return provider.Object{}, failed(failureTarget, err)
 	}

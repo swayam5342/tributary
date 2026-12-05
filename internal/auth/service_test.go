@@ -142,6 +142,14 @@ func TestService(t *testing.T) {
 		{"the reset command refuses unknown users", testResetPasswordCommandUnknownUser},
 		{"api keys wait for the password change", testAPIKeyWaitsForPasswordChange},
 		{"cleaning up expired sessions", testDeleteExpiredSessions},
+		{"turning on two-factor sign-in", testEnableTwoFactor},
+		{"turning it on needs the right code", testEnableNeedsTheRightCode},
+		{"signing in needs a code", testSignInNeedsACode},
+		{"sign-in challenges expire", testChallengesExpire},
+		{"two-factor secrets are sealed", testTwoFactorSecretsAreSealed},
+		{"google sign-in needs a code too", testGoogleSignInNeedsACode},
+		{"turning two-factor sign-in off", testDisableTwoFactor},
+		{"resetting someone's two-factor sign-in", testResetTwoFactor},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,7 +157,7 @@ func TestService(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reset database: %v", err)
 			}
-			tt.run(t, &fixture{ctx: ctx, pool: pool, service: NewService(NewStore(pool))})
+			tt.run(t, &fixture{ctx: ctx, pool: pool, service: NewService(NewStore(pool), testKeyring(t))})
 		})
 	}
 }

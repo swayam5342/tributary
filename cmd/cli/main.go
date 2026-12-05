@@ -17,6 +17,7 @@ import (
 	"github.com/swayam5342/tributary/internal/db"
 	"github.com/swayam5342/tributary/internal/files"
 	"github.com/swayam5342/tributary/internal/platform"
+	"github.com/swayam5342/tributary/internal/secrets"
 	"github.com/swayam5342/tributary/internal/storage"
 )
 
@@ -51,8 +52,12 @@ func run(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	keyring, err := secrets.NewKeyring(cfg.EncryptionKeys, cfg.ActiveKeyID)
+	if err != nil {
+		return err
+	}
 	return cli.Run(ctx, cli.Deps{
-		Auth: auth.NewService(auth.NewStore(pool)),
+		Auth: auth.NewService(auth.NewStore(pool), keyring),
 		// Starting jobs is the running server's business, so nothing here can.
 		Admin: admin.NewService(admin.NewStore(pool), storageService, nil),
 		Files: files.NewService(files.NewStore(pool), storageService),

@@ -76,7 +76,7 @@ const ERRORS = [
   ["400", "invalid_name", "The name is empty or isn't allowed."],
   ["400", "invalid_upload", "An upload needs ?name= in its address."],
   ["409", "no_storage", "No Google account is linked yet."],
-  ["507", "storage_full", "No linked account has room. A file has to fit in one account."],
+  ["507", "storage_full", "No linked account has room. A file has to fit in one account, unless the admin has turned on splitting."],
   ["413", "file_too_large", "The file is over the limit the admin set."],
   ["409", "offset_mismatch", "A piece didn't start where the upload is. Ask for the upload and carry on from received."],
   ["410", "upload_expired", "The upload sat idle for too long. Start it again."],
@@ -160,7 +160,8 @@ export default function ApiGuide() {
         For a large file, send it in pieces, so a dropped connection only costs you one piece. Start an upload, then send each piece with
         its <code>offset</code>. The answer's <code>received</code> says where the next piece has to start, which can be less than you
         sent, and <code>file</code> appears when it's finished. Every piece but the last must be a multiple of 256 KiB, and at most 64 MiB.
-        In an encrypted folder the answer also has <code>piece_bytes</code>, and the next piece has to be exactly that long.
+        If the answer has <code>piece_bytes</code>, the next piece has to be exactly that long. That happens in an encrypted folder, or
+        when the file is split across accounts.
       </p>
       <p>
         To pick up after a problem, ask for the upload by its ID and carry on from <code>received</code>. Space for the whole file is held

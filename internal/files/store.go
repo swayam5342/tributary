@@ -33,6 +33,10 @@ type fileRecord struct {
 	contentHash string
 	// fileKey is the sealed key of an encrypted file.
 	fileKey *secrets.Sealed
+	// copyObjectID is the second copy, in File.CopyConnectionID.
+	copyObjectID string
+	// splitID is what a split file's parts are tagged with in Drive.
+	splitID uuid.UUID
 }
 
 // Store reads and writes files and folders. Every function takes the owner's ID.
@@ -349,7 +353,7 @@ func sealedKey(id pgtype.Text, ciphertext []byte) *secrets.Sealed {
 }
 
 func toRecord(row dbgen.File) fileRecord {
-	return fileRecord{
+	record := fileRecord{
 		File: File{
 			ID:           row.ID,
 			ConnectionID: row.ConnectionID,
@@ -360,6 +364,9 @@ func toRecord(row dbgen.File) fileRecord {
 			External:     row.External,
 			Encrypted:    row.Encrypted,
 			Starred:      row.StarredAt != nil,
+			KeepCopy:     row.KeepCopy,
+			Parts:        int(row.Parts),
+			CopiedParts:  int(row.CopiedParts),
 			TrashedAt:    row.TrashedAt,
 			CreatedAt:    row.CreatedAt,
 			UpdatedAt:    row.UpdatedAt,
@@ -368,7 +375,13 @@ func toRecord(row dbgen.File) fileRecord {
 		checksum:    row.Checksum.String,
 		contentHash: row.ContentHash.String,
 		fileKey:     sealedKey(row.KeyID, row.KeyCiphertext),
+		splitID:     row.SplitID.UUID,
 	}
+	if row.CopyConnectionID.Valid && row.CopyObjectID.Valid {
+		record.CopyConnectionID = &row.CopyConnectionID.UUID
+		record.copyObjectID = row.CopyObjectID.String
+	}
+	return record
 }
 
 func toFiles(rows []dbgen.File) []File {
@@ -385,6 +398,7 @@ func toFolder(row dbgen.Folder) Folder {
 		ParentID:  pointer(row.ParentID),
 		Name:      row.Name,
 		Encrypted: row.Encrypted,
+		KeepCopy:  row.KeepCopy,
 		TrashedAt: row.TrashedAt,
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,

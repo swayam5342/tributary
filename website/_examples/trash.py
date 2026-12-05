@@ -1,14 +1,13 @@
 import os
 import requests
 
-base = os.environ["TRIBUTARY_URL"]
-headers = {"Authorization": f"Bearer {os.environ['TRIBUTARY_KEY']}"}
+base = os.environ["TRIBUTARY_URL"] + "/api/v1"
+api = requests.Session()
+api.headers["Authorization"] = "Bearer " + os.environ["TRIBUTARY_KEY"]
+api.hooks["response"].append(lambda response, **_: response.raise_for_status())  # stop on any error
 
 file_id = os.environ["FILE_ID"]
 
-requests.post(f"{base}/api/v1/files/{file_id}/trash", headers=headers).raise_for_status()
-
-trash = requests.get(f"{base}/api/v1/trash", headers=headers).json()
-print(len(trash["files"]), "files in the trash")
-
-requests.post(f"{base}/api/v1/files/{file_id}/restore", headers=headers).raise_for_status()
+api.post(f"{base}/files/{file_id}/trash")
+print(len(api.get(f"{base}/trash").json()["files"]), "files in the trash")
+api.post(f"{base}/files/{file_id}/restore")

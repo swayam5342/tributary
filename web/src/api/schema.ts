@@ -29,7 +29,29 @@ export interface components {
       google_linked: boolean;
       /** The admin chose this password, so nothing else works until it's replaced. */
       must_change_password: boolean;
+      two_factor_enabled: boolean;
       created_at: string;
+    };
+    TwoFactorChallenge: {
+      two_factor_required: boolean;
+    };
+    TwoFactorCode: {
+      /** Six digits from the authenticator, or a recovery code. */
+      code: string;
+    };
+    TwoFactorSetup: {
+      /** Base32, for typing into an authenticator by hand. */
+      secret: string;
+      /** An otpauth address with the same secret, for a QR code. */
+      uri: string;
+    };
+    RecoveryCodes: {
+      codes: string[];
+    };
+    DisableTwoFactor: {
+      /** Needed when the account has a password. */
+      password?: string;
+      code: string;
     };
     Session: {
       id: string;
@@ -124,6 +146,8 @@ export interface components {
       source_connection_id: string;
       target_connection_id: string;
       status: "waiting" | "failed";
+      /** A copy leaves the file where it is. */
+      kind: "move" | "copy";
       /** Why it failed, safe to show. */
       failure?: string;
     };
@@ -140,9 +164,11 @@ export interface components {
       waiting: number;
       waiting_bytes: number;
       failed: number;
-      /** Old copies of moved files still to be removed from their accounts. */
+      /** Old copies of moved files, and copies nothing wants, still to be removed from their accounts. */
       removing: number;
       accounts: components["schemas"]["AccountFiles"][];
+      /** Files that want a second copy and don't have one yet. */
+      uncopied: number;
     };
     NewTransfers: {
       file_ids: string[];
@@ -194,6 +220,7 @@ export interface components {
       has_password: boolean;
       google_linked: boolean;
       must_change_password: boolean;
+      two_factor_enabled: boolean;
       /** How many storage accounts this person has linked. */
       linked_accounts: number;
       created_at: string;
@@ -259,7 +286,7 @@ export interface components {
       received: number;
       last_modified: number;
       created_at: string;
-      /** How long the next piece has to be. Only set for a file going into an encrypted folder. */
+      /** How long the next piece has to be, exactly. Only set for a file going into an encrypted folder, or one split across accounts. */
       piece_bytes?: number;
       /** Present once the upload has finished. */
       file?: components["schemas"]["File"];
@@ -288,6 +315,8 @@ export interface components {
       file_check_every_hours: number;
       /** How much one run can read. Bigger files aren't checked. */
       file_check_limit_mb: number;
+      /** Whether a file no one account has room for can be split across accounts. */
+      split_files_enabled: boolean;
     };
     /** Only the fields present are changed. */
     SettingsUpdate: {
@@ -296,6 +325,7 @@ export interface components {
       file_checks_enabled?: boolean;
       file_check_every_hours?: number;
       file_check_limit_mb?: number;
+      split_files_enabled?: boolean;
     };
     File: {
       id: string;
@@ -308,6 +338,14 @@ export interface components {
       preview: "image" | "video" | "pdf" | "text" | "none";
       /** The storage account only has encrypted bytes. */
       encrypted: boolean;
+      /** This file's own setting. A folder above it can also ask for a copy. */
+      keep_copy: boolean;
+      /** The account holding its second copy, once one is made. */
+      copy_connection_id: string | null;
+      /** How many parts it's split into, each in one account, or 0 if it's whole in connection_id. */
+      parts: number;
+      /** How many of a split file's parts have a second copy. copy_connection_id is null for a split file. */
+      copied_parts: number;
       connection_id: string;
       folder_id: string | null;
       starred: boolean;
@@ -324,6 +362,8 @@ export interface components {
       parent_id: string | null;
       /** This folder's own setting. A folder above it can also turn encryption on. */
       encrypted: boolean;
+      /** This folder's own setting. A folder above it can also ask for copies. */
+      keep_copy: boolean;
       trashed_at: string | null;
       created_at: string;
       updated_at: string;
@@ -335,6 +375,8 @@ export interface components {
       files: components["schemas"]["File"][];
       /** Whether new files here are encrypted, by this folder or one above it. */
       encrypted: boolean;
+      /** Whether files here keep second copies, by this folder or one above it. */
+      keeps_copies: boolean;
     };
     Trash: {
       folders: components["schemas"]["Folder"][];
@@ -468,7 +510,22 @@ export interface paths {
     post: JsonOperation<Schemas["Credentials"], { 201: JsonBody<Schemas["User"]> }>;
   };
   "/api/v1/auth/login": {
-    post: JsonOperation<Schemas["Credentials"], { 200: JsonBody<Schemas["User"]> }>;
+    post: JsonOperation<
+      Schemas["Credentials"],
+      { 200: JsonBody<Schemas["User"]>; 202: JsonBody<Schemas["TwoFactorChallenge"]> }
+    >;
+  };
+  "/api/v1/auth/login/code": {
+    post: JsonOperation<Schemas["TwoFactorCode"], { 200: JsonBody<Schemas["User"]> }>;
+  };
+  "/api/v1/auth/two-factor/setup": {
+    post: Operation<{ 200: JsonBody<Schemas["TwoFactorSetup"]> }>;
+  };
+  "/api/v1/auth/two-factor/enable": {
+    post: JsonOperation<Schemas["TwoFactorCode"], { 200: JsonBody<Schemas["RecoveryCodes"]> }>;
+  };
+  "/api/v1/auth/two-factor/disable": {
+    post: JsonOperation<Schemas["DisableTwoFactor"], { 204: NoContent }>;
   };
   "/api/v1/auth/logout": {
     post: Operation<{ 204: NoContent }>;
@@ -579,6 +636,9 @@ export interface paths {
   "/api/v1/folders/{id}/encryption": {
     put: IdJsonOperation<{ encrypted: boolean }, { 200: JsonBody<Schemas["Folder"]> }>;
   };
+  "/api/v1/folders/{id}/keep-copy": {
+    put: IdJsonOperation<{ keep_copy: boolean }, { 200: JsonBody<Schemas["Folder"]> }>;
+  };
   "/api/v1/folders/{id}/move": {
     post: IdJsonOperation<Schemas["MoveFolderInput"], { 200: JsonBody<Schemas["Folder"]> }>;
   };
@@ -684,6 +744,9 @@ export interface paths {
   "/api/v1/file-checks/problems/{id}": {
     delete: PathOperation;
   };
+  "/api/v1/files/{id}/keep-copy": {
+    put: IdJsonOperation<{ keep_copy: boolean }, { 200: JsonBody<Schemas["File"]> }>;
+  };
   "/api/v1/files/{id}/star": {
     put: PathOperation;
     delete: PathOperation;
@@ -746,6 +809,9 @@ export interface paths {
     post: JsonOperation<Schemas["Credentials"], { 201: JsonBody<Schemas["ManagedUser"]> }>;
   };
   "/api/v1/admin/users/{id}": {
+    delete: PathOperation;
+  };
+  "/api/v1/admin/users/{id}/two-factor": {
     delete: PathOperation;
   };
   "/api/v1/admin/users/{id}/password": {

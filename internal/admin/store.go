@@ -20,6 +20,7 @@ var ErrSettingNotFound = errors.New("setting not found")
 const (
 	settingMaxUploadBytes = "max_upload_bytes"
 	settingGoogleLinks    = "google_links_enabled"
+	settingSplitFiles     = "split_files_enabled"
 	settingFileChecks     = "file_checks_enabled"
 	settingFileCheckHours = "file_check_every_hours"
 	settingFileCheckMB    = "file_check_limit_mb"
@@ -107,6 +108,13 @@ func (s *Store) MaxUploadBytes(ctx context.Context) (int64, error) {
 // admin says otherwise, because a public link is a decision for whoever runs the server.
 func (s *Store) GoogleLinksEnabled(ctx context.Context) (bool, error) {
 	return readSetting(ctx, s, settingGoogleLinks, false)
+}
+
+// SplitFilesEnabled says whether a file no one account has room for can be split across
+// accounts. It's off until the admin says otherwise, because a split file is lost if any
+// one of its accounts is.
+func (s *Store) SplitFilesEnabled(ctx context.Context) (bool, error) {
+	return readSetting(ctx, s, settingSplitFiles, false)
 }
 
 // FileChecksEnabled says whether files are read back in the background. It's on unless the

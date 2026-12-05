@@ -30,10 +30,59 @@ var (
 	ErrNoOtherAccount = errors.New("no other account to move to")
 )
 
-// Chosen is the account an upload should go to.
+// Chosen is the account an upload should go to. Parts is set instead when the file is
+// split, and ConnectionID and Provider are then its first part's.
 type Chosen struct {
 	ConnectionID uuid.UUID
 	Provider     provider.Provider
+	Parts        []ChosenPart
+}
+
+// ChosenPart is where one part of a split upload goes. Offset and Size are of the stored
+// bytes.
+type ChosenPart struct {
+	ID           uuid.UUID
+	ConnectionID uuid.UUID
+	Provider     provider.Provider
+	Offset       int64
+	Size         int64
+}
+
+const (
+	// splitAlign is what every part but the last is a multiple of. It's a whole number of
+	// Drive's chunks, of encrypted frames, and of the 8 MiB pieces a browser sends.
+	splitAlign = 8 << 20
+	// minPartBytes keeps a nearly full account from getting a part too small to be worth
+	// the extra account it puts the file at the mercy of.
+	minPartBytes = 256 << 20
+)
+
+// planParts splits a file across the accounts with the most room, so it depends on as
+// few of them as it can. counted must already include what's held for other uploads.
+func planParts(counted []probed, size, align, minimum int64) ([]ChosenPart, error) {
+	slices.SortStableFunc(counted, moreRoomFirst)
+	var parts []ChosenPart
+	offset := int64(0)
+	for _, account := range counted {
+		remaining := size - offset
+		if remaining == 0 {
+			break
+		}
+		free, limited := account.quota.Free()
+		if !limited {
+			free = remaining
+		}
+		take := min(free/align*align, remaining)
+		if take < min(minimum, remaining) {
+			continue
+		}
+		parts = append(parts, ChosenPart{ID: uuid.New(), ConnectionID: account.record.ID, Provider: account.provider, Offset: offset, Size: take})
+		offset += take
+	}
+	if offset < size {
+		return nil, ErrStorageFull
+	}
+	return parts, nil
 }
 
 // AccountUsage is one account in the pool. Available is false if the account
@@ -120,13 +169,15 @@ func moreRoomFirst(a, b probed) int {
 // and accounts that can't be reached are passed over so one expired token doesn't
 // stop every upload. Space held for uploads and moves doesn't count as free.
 func (s *Service) Choose(ctx context.Context, userID uuid.UUID, preferred *uuid.UUID, size int64) (Chosen, error) {
-	return s.claim(ctx, userID, preferred, size, nil, func(*Store, uuid.UUID) error { return nil })
+	return s.claim(ctx, userID, preferred, size, nil, func(*Store, uuid.UUID) error { return nil }, nil)
 }
 
 // claim chooses an account and runs hold in the same transaction. Asking Google is
 // slow, so it happens first, and only the choosing takes turns. Taking turns is also
 // what stops uploads started together from reading the same round robin position.
-func (s *Service) claim(ctx context.Context, userID uuid.UUID, preferred *uuid.UUID, size int64, busy []uuid.UUID, hold func(tx *Store, connectionID uuid.UUID) error) (Chosen, error) {
+//
+// overflow, if set, is asked instead when no one account has room.
+func (s *Service) claim(ctx context.Context, userID uuid.UUID, preferred *uuid.UUID, size int64, busy []uuid.UUID, hold func(tx *Store, connectionID uuid.UUID) error, overflow func(tx *Store, counted []probed) (Chosen, error)) (Chosen, error) {
 	candidates, err := s.candidates(ctx, userID, preferred)
 	if err != nil {
 		return Chosen{}, err
@@ -144,7 +195,12 @@ func (s *Service) claim(ctx context.Context, userID uuid.UUID, preferred *uuid.U
 		if err != nil {
 			return err
 		}
-		if chosen, err = pick(candidates, reserved, size, routing, busy); err != nil {
+		chosen, err = pick(candidates, reserved, size, routing, busy)
+		if errors.Is(err, ErrStorageFull) && overflow != nil {
+			chosen, err = overflow(tx, withReserved(candidates, reserved))
+			return err
+		}
+		if err != nil {
 			return err
 		}
 		// An account the user picked isn't a turn.
@@ -174,30 +230,67 @@ type Reservation struct {
 	Busy []uuid.UUID
 	// FileKey is set if the file is being encrypted, and is its sealed key.
 	FileKey *secrets.Sealed
+	// Split lets a file no one account has room for be stored in parts. StoredSize is
+	// what the parts add up to, which is more than Size for an encrypted file.
+	Split      bool
+	StoredSize int64
 }
 
 // Reserve chooses an account as Choose does and holds the space on it, so that two
 // uploads can't both count on the same room.
+//
+// With Split, a file that fits nowhere whole is planned in parts across accounts and
+// each part's space is held on its own account. An account the user picked is never
+// split away from.
 func (s *Service) Reserve(ctx context.Context, userID uuid.UUID, preferred *uuid.UUID, r Reservation) (Chosen, error) {
+	var overflow func(tx *Store, counted []probed) (Chosen, error)
+	if r.Split && preferred == nil {
+		overflow = func(tx *Store, counted []probed) (Chosen, error) {
+			parts, err := planParts(counted, r.StoredSize, s.partAlign, s.minPart)
+			if err != nil {
+				return Chosen{}, err
+			}
+			if err := tx.CreateUploadSession(ctx, userID, parts[0].ConnectionID, r); err != nil {
+				return Chosen{}, err
+			}
+			if err := tx.CreateUploadParts(ctx, userID, r.ID, parts); err != nil {
+				return Chosen{}, err
+			}
+			return Chosen{ConnectionID: parts[0].ConnectionID, Provider: parts[0].Provider, Parts: parts}, nil
+		}
+	}
 	return s.claim(ctx, userID, preferred, r.Size, r.Busy, func(tx *Store, connectionID uuid.UUID) error {
 		return tx.CreateUploadSession(ctx, userID, connectionID, r)
-	})
+	}, overflow)
 }
 
-// TransferFile is a file about to move out of its account.
+// TransferFile is a file about to move out of its account. Part is set when it's one
+// part of a split file, which moves on its own.
 type TransferFile struct {
 	ID     uuid.UUID
 	Source uuid.UUID
 	Size   int64
+	Part   *int32
 }
 
 // TransferRequest is a set of files to move. Target picks the account; left nil, they
 // spread across the others. Drain marks an account as being emptied, along with them.
+//
+// Copy asks for second copies instead, each in an account other than the file's own.
+// Copies are planned in the background, so what doesn't fit now waits for the next try
+// rather than refusing the rest.
 type TransferRequest struct {
 	Target *uuid.UUID
 	Drain  *uuid.UUID
+	Copy   bool
 	Files  []TransferFile
 }
+
+// Kinds of transfer, as stored.
+const (
+	TransferMove = "move"
+	TransferCopy = "copy"
+)
 
 // ReserveTransfers chooses where each file goes and holds the space, or refuses the
 // lot. A half-emptied account helps nobody, so it's better to find out now than to
@@ -210,10 +303,21 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 			return 0, err
 		}
 	}
+	kind := TransferMove
+	if request.Copy {
+		kind = TransferCopy
+	}
 	queued := 0
 	err := s.store.InTx(ctx, func(tx *Store) error {
 		if err := tx.LockUploadReservations(ctx, userID); err != nil {
 			return err
+		}
+		// A move takes the place of a copy waiting for the same file, under the same
+		// lock the planner takes, so the two can't cross.
+		if !request.Copy {
+			if err := tx.DeleteCopyTransfers(ctx, userID, request.Files); err != nil {
+				return err
+			}
 		}
 		reserved, err := tx.ReservedBytes(ctx, userID)
 		if err != nil {
@@ -226,10 +330,13 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 		})
 		for _, file := range files {
 			target, err := place(counted, file)
+			if request.Copy && (errors.Is(err, ErrStorageFull) || errors.Is(err, ErrNoOtherAccount)) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
-			added, err := tx.CreateFileTransfer(ctx, userID, target, file)
+			added, err := tx.CreateFileTransfer(ctx, userID, target, file, kind)
 			if err != nil {
 				return err
 			}

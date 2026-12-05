@@ -40,7 +40,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	if body.MaxUploadBytes == nil && body.GoogleLinksEnabled == nil && body.FileChecksEnabled == nil &&
+	if body.MaxUploadBytes == nil && body.GoogleLinksEnabled == nil && body.SplitFilesEnabled == nil && body.FileChecksEnabled == nil &&
 		body.FileCheckEveryHours == nil && body.FileCheckLimitMb == nil {
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "The request is not valid.")
 		return
@@ -50,6 +50,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		Update{
 			MaxUploadBytes: body.MaxUploadBytes,
 			GoogleLinks:    body.GoogleLinksEnabled,
+			SplitFiles:     body.SplitFilesEnabled,
 			FileChecks:     body.FileChecksEnabled,
 			FileCheckHours: body.FileCheckEveryHours,
 			FileCheckMB:    body.FileCheckLimitMb,
@@ -148,6 +149,7 @@ func toAPI(s Settings) apigen.Settings {
 	return apigen.Settings{
 		MaxUploadBytes:      s.MaxUploadBytes,
 		GoogleLinksEnabled:  s.GoogleLinks,
+		SplitFilesEnabled:   s.SplitFiles,
 		FileChecksEnabled:   s.FileChecks,
 		FileCheckEveryHours: s.FileCheckHours,
 		FileCheckLimitMb:    s.FileCheckMB,

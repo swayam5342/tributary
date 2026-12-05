@@ -73,6 +73,7 @@ func toAPIManagedUser(u ManagedUser) apigen.ManagedUser {
 		HasPassword:        u.HasPassword,
 		GoogleLinked:       u.GoogleLinked,
 		MustChangePassword: u.MustChangePassword,
+		TwoFactorEnabled:   u.TwoFactorEnabled,
 		LinkedAccounts:     int(u.LinkedAccounts),
 		CreatedAt:          u.CreatedAt,
 	}

@@ -63,7 +63,7 @@ func TestCommands(t *testing.T) {
 	}
 	service := storage.NewService(storage.Deps{Store: storage.NewStore(pool), Keyring: keyring, OpenDrive: storage.NewOpenDrive(nil)})
 	f := &fixture{ctx: ctx, pool: pool, deps: Deps{
-		Auth:  auth.NewService(auth.NewStore(pool)),
+		Auth:  auth.NewService(auth.NewStore(pool), keyring),
 		Admin: admin.NewService(admin.NewStore(pool), service, nil),
 		Files: files.NewService(files.NewStore(pool), service),
 	}}
@@ -83,6 +83,7 @@ func TestCommands(t *testing.T) {
 		{"the admin can't be deleted", testDeleteAdmin},
 		{"someone who doesn't exist can't be deleted", testDeleteNobody},
 		{"a password can be reset", testResetPassword},
+		{"reset-2fa turns two-factor sign-in off", testResetTwoFactor},
 		{"the admin role can move", testTransferAdmin},
 		{"links can be shown and set", testLinks},
 		{"a bad links value is refused", testLinksBadValue},
@@ -104,7 +105,7 @@ func TestCommands(t *testing.T) {
 func testHelp(t *testing.T, f *fixture) {
 	for _, flag := range []string{"help", "--help", "-h"} {
 		out := f.run(t, flag)
-		for _, want := range []string{"status", "create-user", "delete-user", "reset-password", "transfer-admin", "links", "upload-limit", "sync"} {
+		for _, want := range []string{"status", "create-user", "delete-user", "reset-password", "reset-2fa", "transfer-admin", "links", "upload-limit", "sync"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s doesn't mention %s", flag, want)
 			}
@@ -118,6 +119,7 @@ func testUsage(t *testing.T, f *fixture) {
 		{"set-role", "a@example.org"},
 		{"transfer-admin"},
 		{"reset-password"},
+		{"reset-2fa"},
 		{"transfer-admin", "a@example.org", "extra"},
 		{"create-user"},
 		{"delete-user", "a@example.org", "--force"},
@@ -229,6 +231,22 @@ func testResetPassword(t *testing.T, f *fixture) {
 	}
 	if _, err := f.deps.Auth.Login(f.ctx, "boss@example.org", match[1], auth.Client{}); err != nil {
 		t.Errorf("Login: %v", err)
+	}
+}
+
+func testResetTwoFactor(t *testing.T, f *fixture) {
+	f.seed(t, "boss@example.org", "admin")
+	_, err := f.pool.Exec(f.ctx, `INSERT INTO two_factor (user_id, key_id, secret_ciphertext, confirmed_at)
+		SELECT id, 'k1', 'x', now() FROM users`)
+	if err != nil {
+		t.Fatalf("seed two-factor: %v", err)
+	}
+	if out := f.run(t, "users"); !strings.Contains(out, "two-factor on") {
+		t.Errorf("users = %q", out)
+	}
+	f.run(t, "reset-2fa", "Boss@Example.org")
+	if got := f.count(t, `SELECT count(*) FROM two_factor`); got != 0 {
+		t.Errorf("%d secrets left", got)
 	}
 }
 

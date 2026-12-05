@@ -35,6 +35,8 @@ type Object struct {
 	// Folder marks a folder rather than a file.
 	Folder     bool
 	ModifiedAt time.Time
+	// Properties are the private tags Tributary gave it, which only Tributary can see.
+	Properties map[string]string
 }
 
 // ObjectPage is one page of a listing. NextPageToken is empty on the last page.
@@ -93,6 +95,8 @@ type Resumable struct {
 	Size        int64
 	// Parent is the folder to store it in. Empty means Tributary's own folder.
 	Parent string
+	// Properties are private tags for the object, which a listing returns.
+	Properties map[string]string
 }
 
 // Chunk is one piece of a resumable upload.
@@ -156,6 +160,10 @@ type Provider interface {
 	CreateFolder(ctx context.Context, parent, name string) (string, error)
 	// Rename changes an object's name.
 	Rename(ctx context.Context, id, name string) error
+	// Tag sets one of an object's private tags, or removes it if value is empty. Only
+	// Tributary sees them, and they stay with the object, which is what lets a sync
+	// recover it after a lost database.
+	Tag(ctx context.Context, id, key, value string) error
 	// Move puts an object inside parent, or in Tributary's own folder if parent is empty.
 	Move(ctx context.Context, id, parent string) error
 	// Trash moves an object to the account's trash, where its owner can still get it

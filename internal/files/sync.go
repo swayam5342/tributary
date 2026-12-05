@@ -69,6 +69,15 @@ type syncRun struct {
 	found        listing
 	// leaving is old copies of moved files, which aren't new files however they look.
 	leaving map[string]bool
+	// copies is the second copies the account holds, by object, with their files.
+	copies map[string]heldCopy
+	// strayCopies is copies found here with no record, waiting for their files.
+	strayCopies []strayCopy
+	// parts is the parts of split files the account holds, by object, but not first
+	// parts, which are their files' own objects and in the known records.
+	parts map[string]partOnConnection
+	// strays is parts found here with no record, waiting for the rest of their files.
+	strays []strayPart
 	// mapped says which Tributary folder each of the account's folders is.
 	mapped map[string]uuid.UUID
 }
@@ -113,6 +122,16 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	if err != nil {
 		return SyncResult{}, err
 	}
+	// Before listing too, for the same reason. A new copy is recorded in one step with its
+	// transfer ending, and the grace period covers the moment before.
+	copies, err := s.store.CopiesForConnection(ctx, userID, connectionID)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	parts, err := s.store.PartsOnConnectionForOwner(ctx, userID, connectionID)
+	if err != nil {
+		return SyncResult{}, err
+	}
 	rows, err := s.store.FolderObjectsForConnection(ctx, userID, connectionID)
 	if err != nil {
 		return SyncResult{}, err
@@ -130,11 +149,18 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 		cutoff:       time.Now().Add(-syncGrace),
 		found:        found,
 		leaving:      leaving,
+		copies:       copies,
+		parts:        make(map[string]partOnConnection, len(parts)),
 		mapped:       make(map[string]uuid.UUID, len(rows)),
 	}
 	for _, row := range rows {
 		if row.objectID != "" {
 			run.mapped[row.objectID] = row.folderID
+		}
+	}
+	for _, part := range parts {
+		if part.index > 0 {
+			run.parts[part.objectID] = part
 		}
 	}
 
@@ -147,10 +173,19 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 		err = run.removeGoneFiles(ctx, known, &result)
 	}
 	if err == nil {
+		err = run.removeGoneParts(ctx, &result)
+	}
+	if err == nil {
+		err = run.removeGoneCopies(ctx)
+	}
+	if err == nil {
 		err = run.removeGoneFolders(ctx, rows)
 	}
 	if err == nil {
 		err = run.catchUp(ctx, known, sorted)
+	}
+	if err == nil {
+		run.fixTags(ctx, known)
 	}
 	return result, errors.Join(err, s.recordSync(ctx, userID, connectionID, ip, result))
 }
@@ -224,15 +259,38 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 		}
 	}
 	for id, object := range r.found.files {
-		if _, ok := known[id]; ok || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
+		_, copied := r.copies[id]
+		_, parted := r.parts[id]
+		if _, ok := known[id]; ok || copied || parted || r.leaving[id] || object.ModifiedAt.After(r.cutoff) {
 			continue
 		}
 		folder, inside, err := r.place(ctx, object.Parent)
 		if err != nil {
 			return err
 		}
-		// Outside Tributary's folder is a file someone added and then removed from Tributary.
+		// Outside Tributary's folder is someone's own file. It's in Tributary while it's
+		// tagged, and was removed from Tributary if it isn't.
 		if !inside {
+			if object.Properties[addedTag] == "" {
+				continue
+			}
+			added, err := r.s.importObject(ctx, r.userID, r.connectionID, object, nil, true)
+			if err != nil {
+				return err
+			}
+			if added {
+				result.Added++
+			}
+			continue
+		}
+		// A copy is no file on its own while its file may still turn up.
+		if original := object.Properties[copyTag]; original != "" {
+			r.strayCopies = append(r.strayCopies, strayCopy{object: object, original: original, folder: folder})
+			continue
+		}
+		// A part is no file on its own. It waits for the others, which may be elsewhere.
+		if info, ok := parsePartTag(object.Properties); ok {
+			r.strays = append(r.strays, strayPart{connectionID: r.connectionID, objectID: id, info: info, size: object.Size, name: object.Name, contentType: object.ContentType, checksum: object.Checksum, folderID: folder})
 			continue
 		}
 		added, err := r.importFile(ctx, object, folder)
@@ -243,7 +301,20 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 			result.Added++
 		}
 	}
-	return nil
+	// Copies are settled around the parts: one that stands in for a gone part has to be
+	// among them, and one that copies a part can only go back once its file is.
+	if err := r.settleCopies(ctx, result); err != nil {
+		return err
+	}
+	if err := r.s.store.ReplaceStrayParts(ctx, r.userID, r.connectionID, r.strays); err != nil {
+		return err
+	}
+	assembled, err := r.s.assembleStrays(ctx, r.userID)
+	result.Added += assembled
+	if err != nil {
+		return err
+	}
+	return r.s.store.AttachStrayCopies(ctx, r.userID)
 }
 
 // importFile adds a file found in the account. An encrypted one says what it really is in
@@ -299,10 +370,40 @@ func (r *syncRun) removeGoneFiles(ctx context.Context, known map[string]fileReco
 	return nil
 }
 
+// removeGoneCopies forgets second copies deleted from the account, so new ones are made.
+func (r *syncRun) removeGoneCopies(ctx context.Context) error {
+	for objectID, held := range r.copies {
+		if _, seen := r.found.files[objectID]; seen {
+			continue
+		}
+		exists, err := r.stored.Exists(ctx, objectID)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrProviderFailed, err)
+		}
+		if exists {
+			continue
+		}
+		if err := r.s.store.ForgetFileCopy(ctx, r.userID, held, r.connectionID, objectID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // forgetGoneFile removes the record of a file that's gone, and says so, because the
 // record was the only sign it ever existed. Something in the trash was on its way out.
+// A file with a second copy carries on from that instead, which is what the copy is for.
 func (s *Service) forgetGoneFile(ctx context.Context, userID, connectionID uuid.UUID, objectID string, record fileRecord) error {
 	return s.store.InTx(ctx, func(tx *Store) error {
+		if promoted, err := tx.PromoteFileCopy(ctx, userID, record.ID, connectionID, objectID); err != nil || promoted {
+			return err
+		}
+		// A split file's own object is its first part, which may have a copy of its own.
+		if record.Parts > 0 {
+			if promoted, err := tx.PromotePartCopy(ctx, userID, record.ID, connectionID, objectID); err != nil || promoted {
+				return err
+			}
+		}
 		// By its object, because a file that moved during this sync left this one behind.
 		if err := tx.DeleteFileForObject(ctx, userID, record.ID, connectionID, objectID); err != nil {
 			return err

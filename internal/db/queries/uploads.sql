@@ -41,9 +41,22 @@ SET file_id = $3,
     updated_at = now()
 WHERE user_id = $1 AND id = $2;
 
--- name: DeleteUnfinishedUploadForOwner :execrows
-DELETE FROM upload_sessions
-WHERE user_id = $1 AND id = $2 AND file_id IS NULL;
+-- Parts that already finished are objects nothing will record, so they're noted for
+-- removal in the same step.
+-- name: DeleteUnfinishedUploadForOwner :one
+WITH gone AS (
+    DELETE FROM upload_sessions s
+    WHERE s.user_id = $1 AND s.id = $2 AND s.file_id IS NULL
+    RETURNING s.id
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT p.user_id, p.connection_id, p.object_id
+    FROM upload_parts p
+    WHERE p.upload_id IN (SELECT id FROM gone) AND p.object_id IS NOT NULL
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+SELECT count(*) FROM gone;
 
 -- A finished upload's space shows up in the account's own usage. Files waiting to move
 -- are held the same way, on the account they're moving to.
@@ -52,7 +65,14 @@ SELECT held.connection_id, sum(held.size)::bigint AS reserved
 FROM (
     SELECT u.connection_id, u.size
     FROM upload_sessions u
-    WHERE u.user_id = $1 AND u.file_id IS NULL
+    WHERE u.user_id = $1 AND u.file_id IS NULL AND u.parts = 0
+    UNION ALL
+    -- A split upload holds each unfinished part on its own account. A finished part is
+    -- already in the account's own usage.
+    SELECT p.connection_id, p.size
+    FROM upload_parts p
+    JOIN upload_sessions u ON u.id = p.upload_id
+    WHERE u.user_id = $1 AND u.file_id IS NULL AND p.object_id IS NULL
     UNION ALL
     SELECT t.target_connection_id, t.size
     FROM file_transfers t
@@ -73,6 +93,18 @@ WHERE updated_at < $1
 ORDER BY updated_at, id;
 
 -- Goes by the time as well, in case the upload came back to life just now.
--- name: DeleteStaleUploadSession :execrows
-DELETE FROM upload_sessions
-WHERE id = $1 AND updated_at < $2;
+-- name: DeleteStaleUploadSession :one
+WITH gone AS (
+    DELETE FROM upload_sessions s
+    WHERE s.id = $1 AND s.updated_at < $2
+    RETURNING s.id, s.file_id
+),
+noted AS (
+    INSERT INTO pending_removals (user_id, connection_id, object_id)
+    SELECT p.user_id, p.connection_id, p.object_id
+    FROM upload_parts p
+    JOIN gone ON gone.id = p.upload_id
+    WHERE gone.file_id IS NULL AND p.object_id IS NOT NULL
+    ON CONFLICT (connection_id, object_id) DO NOTHING
+)
+SELECT count(*) FROM gone;

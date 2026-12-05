@@ -33,25 +33,44 @@ type AuditEvent struct {
 }
 
 type File struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	ConnectionID  uuid.UUID
-	FolderID      uuid.NullUUID
-	ObjectID      string
-	Name          string
-	Size          int64
-	ContentType   string
-	TrashedAt     *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	External      bool
-	StarredAt     *time.Time
-	Checksum      pgtype.Text
-	ContentHash   pgtype.Text
-	CheckedAt     *time.Time
-	Encrypted     bool
-	KeyID         pgtype.Text
-	KeyCiphertext []byte
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	FolderID         uuid.NullUUID
+	ObjectID         string
+	Name             string
+	Size             int64
+	ContentType      string
+	TrashedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	External         bool
+	StarredAt        *time.Time
+	Checksum         pgtype.Text
+	ContentHash      pgtype.Text
+	CheckedAt        *time.Time
+	Encrypted        bool
+	KeyID            pgtype.Text
+	KeyCiphertext    []byte
+	KeepCopy         bool
+	CopyConnectionID uuid.NullUUID
+	CopyObjectID     pgtype.Text
+	Parts            int32
+	SplitID          uuid.NullUUID
+	CopiedParts      int32
+}
+
+type FilePart struct {
+	FileID           uuid.UUID
+	PartIndex        int32
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	ObjectID         string
+	StartOffset      int64
+	Size             int64
+	Checksum         string
+	CopyConnectionID uuid.NullUUID
+	CopyObjectID     pgtype.Text
 }
 
 type FileProblem struct {
@@ -87,6 +106,8 @@ type FileTransfer struct {
 	Status             string
 	Failure            string
 	CreatedAt          time.Time
+	Kind               string
+	PartIndex          int32
 }
 
 type Folder struct {
@@ -98,6 +119,7 @@ type Folder struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	Encrypted bool
+	KeepCopy  bool
 }
 
 type FolderObject struct {
@@ -120,6 +142,11 @@ type PendingRemoval struct {
 	ObjectID     string
 	RetryAt      time.Time
 	CreatedAt    time.Time
+}
+
+type RecoveryCode struct {
+	UserID   uuid.UUID
+	CodeHash []byte
 }
 
 type Session struct {
@@ -156,6 +183,53 @@ type StorageConnection struct {
 	Draining         bool
 }
 
+type StrayCopy struct {
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	ObjectID         string
+	OriginalObjectID string
+	FoundAt          time.Time
+}
+
+type StrayPart struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+	ObjectID     string
+	SplitID      uuid.UUID
+	PartIndex    int32
+	PartCount    int32
+	StartOffset  int64
+	Size         int64
+	TotalSize    int64
+	Name         string
+	ContentType  string
+	Checksum     string
+	FolderID     uuid.NullUUID
+}
+
+type TwoFactor struct {
+	UserID           uuid.UUID
+	KeyID            string
+	SecretCiphertext []byte
+	ConfirmedAt      *time.Time
+	LastStep         int64
+	CreatedAt        time.Time
+}
+
+type UploadPart struct {
+	ID               uuid.UUID
+	UploadID         uuid.UUID
+	PartIndex        int32
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	StartOffset      int64
+	Size             int64
+	SecretKeyID      pgtype.Text
+	SecretCiphertext []byte
+	ObjectID         pgtype.Text
+	Checksum         string
+}
+
 type UploadRouting struct {
 	UserID           uuid.UUID
 	Mode             string
@@ -182,6 +256,7 @@ type UploadSession struct {
 	KeyID            pgtype.Text
 	KeyCiphertext    []byte
 	HashState        []byte
+	Parts            int32
 }
 
 type User struct {

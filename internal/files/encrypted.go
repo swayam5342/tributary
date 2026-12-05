@@ -180,7 +180,7 @@ func (s *Service) sealUpload(contentType string, body io.Reader) (*sealedUpload,
 
 // openSealed reads an encrypted file, or a range of it. Only the frames in the range are
 // fetched. A frame that doesn't prove itself stops the read, so nothing wrong is returned.
-func (s *Service) openSealed(ctx context.Context, stored provider.Provider, record fileRecord, rng *provider.ByteRange) (io.ReadCloser, error) {
+func (s *Service) openSealed(ctx context.Context, get getter, record fileRecord, rng *provider.ByteRange) (io.ReadCloser, error) {
 	if record.fileKey == nil {
 		return nil, ErrFileUnreadable
 	}
@@ -189,7 +189,7 @@ func (s *Service) openSealed(ctx context.Context, stored provider.Provider, reco
 		return nil, err
 	}
 	span := sealedSpan(record.Size, rng)
-	reader, err := stored.Get(ctx, record.objectID, &span.stored)
+	reader, err := get(ctx, &span.stored)
 	if errors.Is(err, provider.ErrObjectNotFound) {
 		return nil, ErrObjectMissing
 	}

@@ -67,6 +67,10 @@ func (s *Service) importPicked(ctx context.Context, stored provider.Provider, us
 	if strings.HasPrefix(object.ContentType, nativeTypePrefix) {
 		return false, nil
 	}
+	// Tagged first: a sync that sees the tag before the record only adds the same file.
+	if err := tagAdded(ctx, stored, id); errors.Is(err, provider.ErrObjectNotFound) {
+		return false, nil
+	}
 	return s.importObject(ctx, userID, connectionID, object, nil, true)
 }
 

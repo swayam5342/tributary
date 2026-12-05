@@ -9,24 +9,21 @@ import (
 )
 
 func main() {
-	base, key := os.Getenv("TRIBUTARY_URL"), os.Getenv("TRIBUTARY_KEY")
-
-	query := url.Values{"q": {"report"}}
-	req, _ := http.NewRequest("GET", base+"/api/v1/search?"+query.Encode(), nil)
-	req.Header.Set("Authorization", "Bearer "+key)
+	query := url.Values{"q": {"report type:pdf"}}.Encode()
+	req, _ := http.NewRequest("GET", os.Getenv("TRIBUTARY_URL")+"/api/v1/search?"+query, nil)
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIBUTARY_KEY"))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		panic(err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		panic(res.Status)
+	}
 
-	var results struct {
-		Files []struct{ ID, Name string }
-	}
-	if err := json.NewDecoder(res.Body).Decode(&results); err != nil {
-		panic(err)
-	}
-	for _, f := range results.Files {
-		fmt.Println(f.Name, f.ID)
+	var results struct{ Files []struct{ ID, Name string } }
+	json.NewDecoder(res.Body).Decode(&results)
+	for _, file := range results.Files {
+		fmt.Println(file.Name, file.ID)
 	}
 }

@@ -32,7 +32,7 @@ const (
 	// replyTimeout is how long Google can take to start answering. It's the only limit on a
 	// transfer, which can run for hours, and it's what stops a hung connection staying forever.
 	replyTimeout = 5 * time.Minute
-	fileFields   = "id,name,size,mimeType,modifiedTime,parents,md5Checksum"
+	fileFields   = "id,name,size,mimeType,modifiedTime,parents,md5Checksum,appProperties"
 	// permissionAnyone is Drive's type for a public link.
 	permissionAnyone = "anyone"
 	// permissionPageSize is more than a file of Tributary's will ever have.
@@ -368,6 +368,25 @@ func (p *Provider) CreateFolder(ctx context.Context, parent, name string) (strin
 	return created.Id, nil
 }
 
+// Tag implements provider.Provider. An empty value is sent as null, which is how Drive
+// removes one entry and leaves the rest.
+func (p *Provider) Tag(ctx context.Context, id, key, value string) error {
+	file := &drive.File{AppProperties: map[string]string{}, ForceSendFields: []string{"AppProperties"}}
+	if value == "" {
+		file.NullFields = []string{"AppProperties." + key}
+	} else {
+		file.AppProperties[key] = value
+	}
+	_, err := p.service.Files.Update(id, file).Fields("id").Context(ctx).Do()
+	if isNotFound(err) {
+		return provider.ErrObjectNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("tag: %w", err)
+	}
+	return nil
+}
+
 // Rename implements provider.Provider.
 func (p *Provider) Rename(ctx context.Context, id, name string) error {
 	_, err := p.service.Files.Update(id, &drive.File{Name: name}).Fields("id").Context(ctx).Do()
@@ -458,6 +477,7 @@ func toObject(file *drive.File) provider.Object {
 		Checksum:    file.Md5Checksum,
 		Folder:      file.MimeType == folderMimeType,
 		ModifiedAt:  modified,
+		Properties:  file.AppProperties,
 	}
 	if len(file.Parents) > 0 {
 		object.Parent = file.Parents[0]

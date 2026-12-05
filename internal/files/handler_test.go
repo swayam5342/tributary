@@ -176,6 +176,7 @@ func TestHandlers(t *testing.T) {
 		{"an api key can upload and read", testKeyUse},
 		{"an api key can't destroy anything", testKeyCannotDestroy},
 		{"bad ids are refused", testBadIDs},
+		{"second copies are asked for over http, not with keys", testHandlerKeepCopy},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -601,6 +602,8 @@ func testHandlerIsolation(t *testing.T, s *server) {
 		{http.MethodPost, "/api/v1/folders/" + d + "/trash", nil},
 		{http.MethodPost, "/api/v1/folders/" + d + "/restore", nil},
 		{http.MethodDelete, "/api/v1/folders/" + d, nil},
+		{http.MethodPut, "/api/v1/files/" + f + "/keep-copy", map[string]bool{"keep_copy": true}},
+		{http.MethodPut, "/api/v1/folders/" + d + "/keep-copy", map[string]bool{"keep_copy": true}},
 	} {
 		rec := other.json(tt.method, tt.target, tt.body)
 		if rec.Code != http.StatusNotFound {
@@ -648,6 +651,29 @@ func testKeyCannotDestroy(t *testing.T, s *server) {
 	if got := s.objects(t, c.a.connection); got != 1 {
 		t.Errorf("objects = %d, want 1", got)
 	}
+}
+
+func testHandlerKeepCopy(t *testing.T, s *server) {
+	c := s.client(t)
+	file := c.upload("x.txt", "text/plain", "x")
+	folder := decode[apigen.Folder](t, c.json(http.MethodPost, "/api/v1/folders", map[string]any{"name": "F", "parent_id": nil}))
+
+	rec := c.json(http.MethodPut, "/api/v1/files/"+file.Id.String()+"/keep-copy", map[string]bool{"keep_copy": true})
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode[apigen.File](t, rec); !got.KeepCopy || got.CopyConnectionId != nil {
+		t.Errorf("file = %+v", got)
+	}
+	rec = c.json(http.MethodPut, "/api/v1/folders/"+folder.Id.String()+"/keep-copy", map[string]bool{"keep_copy": true})
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode[apigen.Folder](t, rec); !got.KeepCopy {
+		t.Errorf("folder = %+v", got)
+	}
+	contents := decode[apigen.FolderContents](t, c.json(http.MethodGet, "/api/v1/files?folder_id="+folder.Id.String(), nil))
+	if !contents.KeepsCopies {
+		t.Error("the folder's contents don't say they keep copies")
+	}
+	body := strings.NewReader(`{"keep_copy":false}`)
+	wantStatus(t, c.keyRequest(http.MethodPut, "/api/v1/files/"+file.Id.String()+"/keep-copy", httpx.ScopeFilesWrite, body), http.StatusForbidden)
 }
 
 func testBadIDs(t *testing.T, s *server) {

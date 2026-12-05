@@ -72,6 +72,21 @@ export function useResetUserPassword() {
   });
 }
 
+export function useResetUserTwoFactor() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { error, response } = await api.DELETE("/api/v1/admin/users/{id}/two-factor", {
+        params: { path: { id } },
+      });
+      if (!response.ok) {
+        throw toApiError(error);
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: usersQuery.queryKey }),
+  });
+}
+
 export function useDeleteUser() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -212,6 +212,24 @@ func (e ShareRole) Valid() bool {
 	}
 }
 
+// Defines values for TransferKind.
+const (
+	Copy TransferKind = "copy"
+	Move TransferKind = "move"
+)
+
+// Valid indicates whether the value is a known member of the TransferKind enum.
+func (e TransferKind) Valid() bool {
+	switch e {
+	case Copy:
+		return true
+	case Move:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TransferStatus.
 const (
 	Failed  TransferStatus = "failed"
@@ -366,6 +384,14 @@ type Credentials struct {
 	Password string `json:"password"`
 }
 
+// DisableTwoFactor defines model for DisableTwoFactor.
+type DisableTwoFactor struct {
+	Code string `json:"code"`
+
+	// Password Needed when the account has a password.
+	Password *string `json:"password,omitempty"`
+}
+
 // DuplicateFile defines model for DuplicateFile.
 type DuplicateFile struct {
 	File File `json:"file"`
@@ -407,7 +433,13 @@ type Error struct {
 type File struct {
 	ConnectionId openapi_types.UUID `json:"connection_id"`
 	ContentType  string             `json:"content_type"`
-	CreatedAt    time.Time          `json:"created_at"`
+
+	// CopiedParts How many of a split file's parts have a second copy, each in an account other than its part's. copy_connection_id is always null for a split file.
+	CopiedParts int `json:"copied_parts"`
+
+	// CopyConnectionId The account holding its second copy, once one is made.
+	CopyConnectionId *openapi_types.UUID `json:"copy_connection_id"`
+	CreatedAt        time.Time           `json:"created_at"`
 
 	// Encrypted The storage account only has encrypted bytes.
 	Encrypted bool `json:"encrypted"`
@@ -416,7 +448,13 @@ type File struct {
 	External bool                `json:"external"`
 	FolderId *openapi_types.UUID `json:"folder_id"`
 	Id       openapi_types.UUID  `json:"id"`
-	Name     string              `json:"name"`
+
+	// KeepCopy This file's own setting. A folder above it can also ask for a copy.
+	KeepCopy bool   `json:"keep_copy"`
+	Name     string `json:"name"`
+
+	// Parts How many parts the file is split into, each in one account, or 0 if it's stored whole in connection_id. A split file has no thumbnail or Google link, and can't be moved to another account.
+	Parts int `json:"parts"`
 
 	// Preview How the file can be shown, if at all. Text is read and shown as text by the app: it's never served inline.
 	Preview   FilePreview `json:"preview"`
@@ -473,8 +511,11 @@ type Folder struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// Encrypted This folder's own setting. A folder above it can also turn encryption on.
-	Encrypted bool                `json:"encrypted"`
-	Id        openapi_types.UUID  `json:"id"`
+	Encrypted bool               `json:"encrypted"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// KeepCopy This folder's own setting. A folder above it can also ask for copies.
+	KeepCopy  bool                `json:"keep_copy"`
 	Name      string              `json:"name"`
 	ParentId  *openapi_types.UUID `json:"parent_id"`
 	TrashedAt *time.Time          `json:"trashed_at"`
@@ -487,6 +528,9 @@ type FolderContents struct {
 	Encrypted bool     `json:"encrypted"`
 	Files     []File   `json:"files"`
 	Folders   []Folder `json:"folders"`
+
+	// KeepsCopies Whether files here keep second copies, by this folder or one above it.
+	KeepsCopies bool `json:"keeps_copies"`
 
 	// Path The folders from the top level down to this one.
 	Path []Folder `json:"path"`
@@ -531,6 +575,11 @@ type JobRun struct {
 	Succeeded  bool      `json:"succeeded"`
 }
 
+// KeepCopy defines model for KeepCopy.
+type KeepCopy struct {
+	KeepCopy bool `json:"keep_copy"`
+}
+
 // ManagedUser An account as the admin sees it. It says nothing about the person's files.
 type ManagedUser struct {
 	CreatedAt    time.Time          `json:"created_at"`
@@ -543,6 +592,7 @@ type ManagedUser struct {
 	LinkedAccounts     int             `json:"linked_accounts"`
 	MustChangePassword bool            `json:"must_change_password"`
 	Role               ManagedUserRole `json:"role"`
+	TwoFactorEnabled   bool            `json:"two_factor_enabled"`
 }
 
 // ManagedUserRole defines model for ManagedUser.Role.
@@ -644,6 +694,11 @@ type PoolAccount struct {
 	UsedBytes     int64 `json:"used_bytes"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	Codes []string `json:"codes"`
+}
+
 // Routing defines model for Routing.
 type Routing struct {
 	// LastConnectionId The account round robin used last.
@@ -719,6 +774,9 @@ type Settings struct {
 
 	// MaxUploadBytes The largest file anyone can upload.
 	MaxUploadBytes int64 `json:"max_upload_bytes"`
+
+	// SplitFilesEnabled Whether a file no one account has room for can be split across accounts. Off until the admin says, because a split file is lost if any one of its accounts is.
+	SplitFilesEnabled bool `json:"split_files_enabled"`
 }
 
 // SettingsUpdate Only the fields present are changed.
@@ -728,6 +786,7 @@ type SettingsUpdate struct {
 	FileChecksEnabled   *bool  `json:"file_checks_enabled,omitempty"`
 	GoogleLinksEnabled  *bool  `json:"google_links_enabled,omitempty"`
 	MaxUploadBytes      *int64 `json:"max_upload_bytes,omitempty"`
+	SplitFilesEnabled   *bool  `json:"split_files_enabled,omitempty"`
 }
 
 // Share A public Google link on one file.
@@ -758,20 +817,26 @@ type SyncResult struct {
 	Removed int `json:"removed"`
 }
 
-// Transfer A file moving between accounts.
+// Transfer A file moving between accounts, or a second copy being made.
 type Transfer struct {
 	Copied int64 `json:"copied"`
 
 	// Failure Why it failed, safe to show.
-	Failure            *string            `json:"failure,omitempty"`
-	FileId             openapi_types.UUID `json:"file_id"`
-	Id                 openapi_types.UUID `json:"id"`
+	Failure *string            `json:"failure,omitempty"`
+	FileId  openapi_types.UUID `json:"file_id"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// Kind A copy leaves the file where it is.
+	Kind               TransferKind       `json:"kind"`
 	Name               string             `json:"name"`
 	Size               int64              `json:"size"`
 	SourceConnectionId openapi_types.UUID `json:"source_connection_id"`
 	Status             TransferStatus     `json:"status"`
 	TargetConnectionId openapi_types.UUID `json:"target_connection_id"`
 }
+
+// TransferKind A copy leaves the file where it is.
+type TransferKind string
 
 // TransferStatus defines model for Transfer.Status.
 type TransferStatus string
@@ -781,13 +846,16 @@ type TransferQueue struct {
 	Accounts []AccountFiles `json:"accounts"`
 	Failed   int            `json:"failed"`
 
-	// Removing Old copies of moved files still to be removed from their accounts.
+	// Removing Old copies of moved files, and copies nothing wants, still to be removed from their accounts.
 	Removing int `json:"removing"`
 
 	// Transfers The first hundred, waiting ones first.
-	Transfers    []Transfer `json:"transfers"`
-	Waiting      int        `json:"waiting"`
-	WaitingBytes int64      `json:"waiting_bytes"`
+	Transfers []Transfer `json:"transfers"`
+
+	// Uncopied Files that want a second copy and don't have one yet.
+	Uncopied     int   `json:"uncopied"`
+	Waiting      int   `json:"waiting"`
+	WaitingBytes int64 `json:"waiting_bytes"`
 }
 
 // TransferResult defines model for TransferResult.
@@ -802,6 +870,26 @@ type TransferResult struct {
 type Trash struct {
 	Files   []File   `json:"files"`
 	Folders []Folder `json:"folders"`
+}
+
+// TwoFactorChallenge defines model for TwoFactorChallenge.
+type TwoFactorChallenge struct {
+	TwoFactorRequired bool `json:"two_factor_required"`
+}
+
+// TwoFactorCode defines model for TwoFactorCode.
+type TwoFactorCode struct {
+	// Code Six digits from the authenticator, or a recovery code.
+	Code string `json:"code"`
+}
+
+// TwoFactorSetup defines model for TwoFactorSetup.
+type TwoFactorSetup struct {
+	// Secret Base32, for typing into an authenticator by hand.
+	Secret string `json:"secret"`
+
+	// Uri An otpauth address with the same secret, for a QR code.
+	Uri string `json:"uri"`
 }
 
 // UnreachableAccount defines model for UnreachableAccount.
@@ -823,7 +911,7 @@ type UploadSession struct {
 	LastModified int64               `json:"last_modified"`
 	Name         string              `json:"name"`
 
-	// PieceBytes How long the next piece has to be. Only set for a file going into an encrypted folder, where pieces have to be exactly this long.
+	// PieceBytes How long the next piece has to be, exactly. Only set for a file going into an encrypted folder, or one split across accounts.
 	PieceBytes *int64 `json:"piece_bytes,omitempty"`
 
 	// Received How much the storage account has kept.
@@ -851,6 +939,7 @@ type User struct {
 	// MustChangePassword The admin chose this password, so nothing else works until the user replaces it.
 	MustChangePassword bool     `json:"must_change_password"`
 	Role               UserRole `json:"role"`
+	TwoFactorEnabled   bool     `json:"two_factor_enabled"`
 }
 
 // UserRole defines model for User.Role.
@@ -945,14 +1034,26 @@ type CreateAPIKeyJSONRequestBody = APIKeyInput
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = Credentials
 
+// CompleteSignInJSONRequestBody defines body for CompleteSignIn for application/json ContentType.
+type CompleteSignInJSONRequestBody = TwoFactorCode
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = ChangePassword
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = Credentials
 
+// DisableTwoFactorJSONRequestBody defines body for DisableTwoFactor for application/json ContentType.
+type DisableTwoFactorJSONRequestBody = DisableTwoFactor
+
+// EnableTwoFactorJSONRequestBody defines body for EnableTwoFactor for application/json ContentType.
+type EnableTwoFactorJSONRequestBody = TwoFactorCode
+
 // RenameFileJSONRequestBody defines body for RenameFile for application/json ContentType.
 type RenameFileJSONRequestBody = NameInput
+
+// SetFileKeepCopyJSONRequestBody defines body for SetFileKeepCopy for application/json ContentType.
+type SetFileKeepCopyJSONRequestBody = KeepCopy
 
 // MoveFileJSONRequestBody defines body for MoveFile for application/json ContentType.
 type MoveFileJSONRequestBody = MoveFileInput
@@ -968,6 +1069,9 @@ type RenameFolderJSONRequestBody = NameInput
 
 // SetFolderEncryptionJSONRequestBody defines body for SetFolderEncryption for application/json ContentType.
 type SetFolderEncryptionJSONRequestBody = FolderEncryption
+
+// SetFolderKeepCopyJSONRequestBody defines body for SetFolderKeepCopy for application/json ContentType.
+type SetFolderKeepCopyJSONRequestBody = KeepCopy
 
 // MoveFolderJSONRequestBody defines body for MoveFolder for application/json ContentType.
 type MoveFolderJSONRequestBody = MoveFolderInput
@@ -1013,6 +1117,9 @@ type ServerInterface interface {
 	// ResetUserPassword Set a password the user must replace, and sign them out everywhere
 	// (POST /api/v1/admin/users/{id}/password)
 	ResetUserPassword(w http.ResponseWriter, r *http.Request, id Id)
+	// ResetUserTwoFactor Turn off someone's two-factor sign-in, when they've lost their authenticator
+	// (DELETE /api/v1/admin/users/{id}/two-factor)
+	ResetUserTwoFactor(w http.ResponseWriter, r *http.Request, id Id)
 	// ListAPIKeys List the signed-in user's API keys
 	// (GET /api/v1/auth/api-keys)
 	ListAPIKeys(w http.ResponseWriter, r *http.Request)
@@ -1037,6 +1144,9 @@ type ServerInterface interface {
 	// Login Sign in with an email and password
 	// (POST /api/v1/auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
+	// CompleteSignIn Finish signing in with a code from the authenticator or a recovery code
+	// (POST /api/v1/auth/login/code)
+	CompleteSignIn(w http.ResponseWriter, r *http.Request)
 	// Logout End the current session
 	// (POST /api/v1/auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
@@ -1055,6 +1165,15 @@ type ServerInterface interface {
 	// RevokeSession End one of the signed-in user's sessions
 	// (DELETE /api/v1/auth/sessions/{id})
 	RevokeSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DisableTwoFactor Turn two-factor sign-in off
+	// (POST /api/v1/auth/two-factor/disable)
+	DisableTwoFactor(w http.ResponseWriter, r *http.Request)
+	// EnableTwoFactor Turn two-factor sign-in on with a code, and sign out other devices
+	// (POST /api/v1/auth/two-factor/enable)
+	EnableTwoFactor(w http.ResponseWriter, r *http.Request)
+	// StartTwoFactor Make a new authenticator secret, to be confirmed with a code
+	// (POST /api/v1/auth/two-factor/setup)
+	StartTwoFactor(w http.ResponseWriter, r *http.Request)
 	// ListDuplicates List files with the same content
 	// (GET /api/v1/duplicates)
 	ListDuplicates(w http.ResponseWriter, r *http.Request)
@@ -1082,6 +1201,9 @@ type ServerInterface interface {
 	// DownloadFile Stream a file's content
 	// (GET /api/v1/files/{id}/content)
 	DownloadFile(w http.ResponseWriter, r *http.Request, id Id, params DownloadFileParams)
+	// SetFileKeepCopy Keep a second copy of a file, or stop
+	// (PUT /api/v1/files/{id}/keep-copy)
+	SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id Id)
 	// MoveFile Move a file to another folder
 	// (POST /api/v1/files/{id}/move)
 	MoveFile(w http.ResponseWriter, r *http.Request, id Id)
@@ -1118,6 +1240,9 @@ type ServerInterface interface {
 	// SetFolderEncryption Encrypt new files in a folder, or stop
 	// (PUT /api/v1/folders/{id}/encryption)
 	SetFolderEncryption(w http.ResponseWriter, r *http.Request, id Id)
+	// SetFolderKeepCopy Keep a second copy of everything in a folder, or stop
+	// (PUT /api/v1/folders/{id}/keep-copy)
+	SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id Id)
 	// MoveFolder Move a folder into another folder
 	// (POST /api/v1/folders/{id}/move)
 	MoveFolder(w http.ResponseWriter, r *http.Request, id Id)
@@ -1280,6 +1405,12 @@ func (_ Unimplemented) ResetUserPassword(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ResetUserTwoFactor Turn off someone's two-factor sign-in, when they've lost their authenticator
+// (DELETE /api/v1/admin/users/{id}/two-factor)
+func (_ Unimplemented) ResetUserTwoFactor(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListAPIKeys List the signed-in user's API keys
 // (GET /api/v1/auth/api-keys)
 func (_ Unimplemented) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
@@ -1328,6 +1459,12 @@ func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CompleteSignIn Finish signing in with a code from the authenticator or a recovery code
+// (POST /api/v1/auth/login/code)
+func (_ Unimplemented) CompleteSignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Logout End the current session
 // (POST /api/v1/auth/logout)
 func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
@@ -1361,6 +1498,24 @@ func (_ Unimplemented) ListSessions(w http.ResponseWriter, r *http.Request) {
 // RevokeSession End one of the signed-in user's sessions
 // (DELETE /api/v1/auth/sessions/{id})
 func (_ Unimplemented) RevokeSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DisableTwoFactor Turn two-factor sign-in off
+// (POST /api/v1/auth/two-factor/disable)
+func (_ Unimplemented) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EnableTwoFactor Turn two-factor sign-in on with a code, and sign out other devices
+// (POST /api/v1/auth/two-factor/enable)
+func (_ Unimplemented) EnableTwoFactor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// StartTwoFactor Make a new authenticator secret, to be confirmed with a code
+// (POST /api/v1/auth/two-factor/setup)
+func (_ Unimplemented) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1415,6 +1570,12 @@ func (_ Unimplemented) RenameFile(w http.ResponseWriter, r *http.Request, id Id)
 // DownloadFile Stream a file's content
 // (GET /api/v1/files/{id}/content)
 func (_ Unimplemented) DownloadFile(w http.ResponseWriter, r *http.Request, id Id, params DownloadFileParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetFileKeepCopy Keep a second copy of a file, or stop
+// (PUT /api/v1/files/{id}/keep-copy)
+func (_ Unimplemented) SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1487,6 +1648,12 @@ func (_ Unimplemented) RenameFolder(w http.ResponseWriter, r *http.Request, id I
 // SetFolderEncryption Encrypt new files in a folder, or stop
 // (PUT /api/v1/folders/{id}/encryption)
 func (_ Unimplemented) SetFolderEncryption(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetFolderKeepCopy Keep a second copy of everything in a folder, or stop
+// (PUT /api/v1/folders/{id}/keep-copy)
+func (_ Unimplemented) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request, id Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1897,6 +2064,32 @@ func (siw *ServerInterfaceWrapper) ResetUserPassword(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ResetUserTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) ResetUserTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetUserTwoFactor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAPIKeys operation middleware
 func (siw *ServerInterfaceWrapper) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 
@@ -2053,6 +2246,20 @@ func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
+// CompleteSignIn operation middleware
+func (siw *ServerInterfaceWrapper) CompleteSignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteSignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Logout operation middleware
 func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request) {
 
@@ -2140,6 +2347,48 @@ func (siw *ServerInterfaceWrapper) RevokeSession(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeSession(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) DisableTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnableTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) EnableTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnableTwoFactor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartTwoFactor operation middleware
+func (siw *ServerInterfaceWrapper) StartTwoFactor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartTwoFactor(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2406,6 +2655,32 @@ func (siw *ServerInterfaceWrapper) DownloadFile(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadFile(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetFileKeepCopy operation middleware
+func (siw *ServerInterfaceWrapper) SetFileKeepCopy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetFileKeepCopy(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2706,6 +2981,32 @@ func (siw *ServerInterfaceWrapper) SetFolderEncryption(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetFolderEncryption(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetFolderKeepCopy operation middleware
+func (siw *ServerInterfaceWrapper) SetFolderKeepCopy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetFolderKeepCopy(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3610,6 +3911,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/auth/login", wrapper.Login)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/login/code", wrapper.CompleteSignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/two-factor/setup", wrapper.StartTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/two-factor/enable", wrapper.EnableTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/two-factor/disable", wrapper.DisableTwoFactor)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/auth/logout", wrapper.Logout)
 	})
 	r.Group(func(r chi.Router) {
@@ -3685,6 +3998,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/v1/folders/{id}/encryption", wrapper.SetFolderEncryption)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/folders/{id}/keep-copy", wrapper.SetFolderKeepCopy)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/folders/{id}/move", wrapper.MoveFolder)
 	})
 	r.Group(func(r chi.Router) {
@@ -3724,6 +4040,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/starred", wrapper.ListStarredFiles)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/files/{id}/keep-copy", wrapper.SetFileKeepCopy)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/files/{id}/star", wrapper.UnstarFile)
 	})
 	r.Group(func(r chi.Router) {
@@ -3746,6 +4065,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/admin/users/{id}", wrapper.DeleteUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/admin/users/{id}/two-factor", wrapper.ResetUserTwoFactor)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/users/{id}/password", wrapper.ResetUserPassword)

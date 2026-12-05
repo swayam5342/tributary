@@ -1,15 +1,13 @@
-const base = process.env.TRIBUTARY_URL;
+const base = process.env.TRIBUTARY_URL + "/api/v1";
 const headers = { Authorization: `Bearer ${process.env.TRIBUTARY_KEY}` };
 const fileId = process.env.FILE_ID;
 
-async function post(path) {
-  const response = await fetch(`${base}${path}`, { method: "POST", headers });
+async function call(method, path) {
+  const response = await fetch(base + path, { method, headers });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
 }
 
-await post(`/api/v1/files/${fileId}/trash`);
-
-const trash = await (await fetch(`${base}/api/v1/trash`, { headers })).json();
-console.log(trash.files.length, "files in the trash");
-
-await post(`/api/v1/files/${fileId}/restore`);
+await call("POST", `/files/${fileId}/trash`);
+console.log((await call("GET", "/trash")).files.length, "files in the trash");
+await call("POST", `/files/${fileId}/restore`);

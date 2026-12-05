@@ -1,14 +1,11 @@
 import os
 import requests
 
-base = os.environ["TRIBUTARY_URL"]
-headers = {"Authorization": f"Bearer {os.environ['TRIBUTARY_KEY']}"}
+base = os.environ["TRIBUTARY_URL"] + "/api/v1"
+api = requests.Session()
+api.headers["Authorization"] = "Bearer " + os.environ["TRIBUTARY_KEY"]
+api.hooks["response"].append(lambda response, **_: response.raise_for_status())  # stop on any error
 
-response = requests.get(f"{base}/api/v1/files", headers=headers)
-response.raise_for_status()
-listing = response.json()
-
-for folder in listing["folders"]:
-    print("folder", folder["name"], folder["id"])
-for file in listing["files"]:
-    print("file", file["name"], file["size"], file["id"])
+listing = api.get(f"{base}/files").json()
+for item in listing["folders"] + listing["files"]:
+    print(item["name"], item["id"])

@@ -59,6 +59,7 @@
 | **Find duplicates** | Files with the same content, by hash, and how much space you'd get back. |
 | **Preview** | Images, video, PDFs, text and code open in the viewer. |
 | **Zip downloads** | A folder or a selection as one zip. |
+| **Second copies** | Keep a checked copy of chosen files or folders in another linked account, so losing one account doesn't lose them. |
 | **Moving between accounts** | Rebalance accounts, or empty one before unlinking it. Each file is copied and checked before the old copy is removed. |
 | **Google links** | Share one file with a public link (view, comment or edit) with an optional expiry. Off until the admin turns them on. |
 | **Add from Drive** | Bring in files you already have in Drive, using Google's picker. |
@@ -206,6 +207,7 @@ make admin cmd="help"
 | `create-user <email>` | Add a user and print a temporary password. |
 | `delete-user <email> --yes` | Delete a user. Leave off `--yes` to see what that does. |
 | `reset-password <email>` | Print a temporary password, for someone locked out, the admin included. |
+| `reset-2fa <email>` | Turn off two-factor sign-in, for someone who lost their phone and recovery codes. |
 | `transfer-admin <email>` | Hand the admin role to someone else. |
 | `links [on\|off]` | Show or set whether people can make Google links. |
 | `upload-limit [GiB]` | Show or set the largest upload. |
@@ -267,6 +269,7 @@ Components should use token names only, never a colour value. Keep text at a con
 | **Files are private** | The only public access Tributary ever creates is a Google link a person chose to make, on one file, and only if the admin has turned links on. Every link is listed on one page, audited, and ended when its file goes to the trash. |
 | **Google tokens** | Encrypted at rest with AES-256-GCM. The server refuses to start with placeholder secrets. |
 | **Sessions and API keys** | `HttpOnly`, `Secure` cookies stored hashed; API keys stored hashed. Keys can't delete anything permanently or touch links. |
+| **Two-factor sign-in** | Optional codes from an authenticator app, for password and Google sign-in alike, with one-time recovery codes. The secret is encrypted like Google tokens, and guesses are limited per account. |
 | **Uploaded content** | Served with a sandbox policy. Only images, video and PDFs display in the browser; everything else downloads. |
 | **Data access** | Every query that loads user data is scoped to that user. |
 
@@ -287,7 +290,8 @@ Ready-built images are on Docker Hub as [`swayam5342/tributary-api`](https://hub
 | :--- | :--- |
 | **The name** | Tributary used to be called dextro. That's why the folder in your Drive, the database and the `DEXTRO_` settings still use the old name: changing them would lose track of data that's already there. |
 | **Encrypted files need your key** | They stay in Drive if you stop using Tributary, but can't be read without `ENCRYPTION_KEYS`. Their names stay visible in Drive. |
-| **A file lives whole in one account** | Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room. |
+| **A file lives whole in one account** | Free space adds up across accounts, but the largest file you can upload is limited by the account with the most room. The admin can turn on splitting in Server settings, which stores a file too big for any one account in parts across several. A split file needs every account it's in unless you keep a copy of it, which is made part by part, and has no thumbnail or Google link. Ask for a second copy of what you can't lose. |
+| **After a lost database** | Link your accounts again and a sync brings back files, folders, files added from Drive and second copies, from small private tags Tributary keeps on them in Drive. A copy whose file can't be found in any linked account waits a day, then comes back as a file of its own. The trash, stars, links and settings live only in the database. |
 | **Manual Drive changes** | Mostly aren't copied back. Deletions are noticed, but renames and moves aren't. |
 | **The trash is Tributary's own** | It doesn't appear in Drive, and it only empties when you tell it to. |
 | **Link expiry needs the server running** | Google has no expiry for public links, so Tributary removes them itself. If the server is off at that moment, the link keeps working until it's back. |
@@ -337,7 +341,7 @@ web/src              The React app, organized by feature
 web/server           The production web server
 ```
 
-Each backend feature has a `handler.go` for HTTP, a `service.go` for rules and a `store.go` for the database. [`CLAUDE.md`](CLAUDE.md) explains the design in full, including the reasoning behind the less obvious decisions.
+Each backend feature has a `handler.go` for HTTP, a `service.go` for rules and a `store.go` for the database.
 
 </details>
 

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/swayam5342/tributary/internal/provider"
@@ -29,7 +31,6 @@ type Fake struct {
 	// Limit is the reported limit, and ExtraUsed is counted on top of stored files.
 	Limit         int64
 	ExtraUsed     int64
-	nextID        int
 	objects       map[string]fakeObject
 	thumbnailType string
 	thumbnail     []byte
@@ -65,6 +66,14 @@ type fakeObject struct {
 }
 
 var _ provider.Provider = (*Fake)(nil)
+
+// lastID numbers objects across every Fake, because Drive's IDs are unique everywhere
+// and an account asked about another's object says it isn't there.
+var lastID atomic.Int64
+
+func nextID() string {
+	return strconv.FormatInt(lastID.Add(1), 10)
+}
 
 func checksum(body []byte) string {
 	sum := md5.Sum(body) //nolint:gosec // Drive's own checksum, for comparing copies.
@@ -105,9 +114,8 @@ func (f *Fake) Put(_ context.Context, upload provider.Upload) (provider.Object, 
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.nextID++
 	object := provider.Object{
-		ID:         strconv.Itoa(f.nextID),
+		ID:         nextID(),
 		Name:       upload.Name,
 		Size:       int64(len(body)),
 		ModifiedAt: time.Now(),
@@ -242,15 +250,15 @@ func (f *Fake) PutChunk(_ context.Context, session string, chunk provider.Chunk)
 	}
 	s.body = append(s.body, body...)
 	if last {
-		f.nextID++
 		object := provider.Object{
-			ID:          strconv.Itoa(f.nextID),
+			ID:          nextID(),
 			Name:        s.upload.Name,
 			Size:        int64(len(s.body)),
 			Checksum:    checksum(s.body),
 			ContentType: s.upload.ContentType,
 			Parent:      f.parent(s.upload.Parent),
 			ModifiedAt:  time.Now(),
+			Properties:  s.upload.Properties,
 		}
 		f.objects[object.ID] = fakeObject{Object: object, body: s.body}
 		s.finished = &object
@@ -462,8 +470,7 @@ func (f *Fake) CreateFolder(_ context.Context, parent, name string) (string, err
 	if f.FolderErr != nil {
 		return "", f.FolderErr
 	}
-	f.nextID++
-	object := provider.Object{ID: strconv.Itoa(f.nextID), Name: name, Folder: true, Parent: f.parent(parent), ModifiedAt: time.Now()}
+	object := provider.Object{ID: nextID(), Name: name, Folder: true, Parent: f.parent(parent), ModifiedAt: time.Now()}
 	f.objects[object.ID] = fakeObject{Object: object}
 	return object.ID, nil
 }
@@ -480,6 +487,28 @@ func (f *Fake) Rename(_ context.Context, id, name string) error {
 		return provider.ErrObjectNotFound
 	}
 	object.Name = name
+	f.objects[id] = object
+	return nil
+}
+
+// Tag implements provider.Provider.
+func (f *Fake) Tag(_ context.Context, id, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	object, ok := f.objects[id]
+	if !ok {
+		return provider.ErrObjectNotFound
+	}
+	properties := maps.Clone(object.Properties)
+	if properties == nil {
+		properties = map[string]string{}
+	}
+	if value == "" {
+		delete(properties, key)
+	} else {
+		properties[key] = value
+	}
+	object.Properties = properties
 	f.objects[id] = object
 	return nil
 }

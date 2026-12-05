@@ -8,31 +8,29 @@ import (
 )
 
 func main() {
-	base, key := os.Getenv("TRIBUTARY_URL"), os.Getenv("TRIBUTARY_KEY")
-	fileID := os.Getenv("FILE_ID")
+	file := "/files/" + os.Getenv("FILE_ID")
+	send("POST", file+"/trash", nil)
 
-	send := func(method, path string) *http.Response {
-		req, _ := http.NewRequest(method, base+path, nil)
-		req.Header.Set("Authorization", "Bearer "+key)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			panic(err)
-		}
-		if res.StatusCode >= 300 {
-			panic(res.Status)
-		}
-		return res
-	}
-
-	send("POST", "/api/v1/files/"+fileID+"/trash").Body.Close()
-
-	res := send("GET", "/api/v1/trash")
-	defer res.Body.Close()
 	var trash struct{ Files []struct{ Name string } }
-	if err := json.NewDecoder(res.Body).Decode(&trash); err != nil {
-		panic(err)
-	}
+	send("GET", "/trash", &trash)
 	fmt.Println(len(trash.Files), "files in the trash")
 
-	send("POST", "/api/v1/files/"+fileID+"/restore").Body.Close()
+	send("POST", file+"/restore", nil)
+}
+
+// send makes a request, and reads the answer into out if it's given.
+func send(method, path string, out any) {
+	req, _ := http.NewRequest(method, os.Getenv("TRIBUTARY_URL")+"/api/v1"+path, nil)
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("TRIBUTARY_KEY"))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		panic(res.Status)
+	}
+	if out != nil {
+		json.NewDecoder(res.Body).Decode(out)
+	}
 }

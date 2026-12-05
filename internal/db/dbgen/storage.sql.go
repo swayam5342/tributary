@@ -12,6 +12,39 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearCopiesOnConnectionForOwner = `-- name: ClearCopiesOnConnectionForOwner :exec
+UPDATE files
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2
+`
+
+type ClearCopiesOnConnectionForOwnerParams struct {
+	UserID           uuid.UUID
+	CopyConnectionID uuid.NullUUID
+}
+
+// The copies in an account that's going are forgotten. They stay in it, like its files.
+func (q *Queries) ClearCopiesOnConnectionForOwner(ctx context.Context, arg ClearCopiesOnConnectionForOwnerParams) error {
+	_, err := q.db.Exec(ctx, clearCopiesOnConnectionForOwner, arg.UserID, arg.CopyConnectionID)
+	return err
+}
+
+const clearPartCopiesOnConnectionForOwner = `-- name: ClearPartCopiesOnConnectionForOwner :exec
+UPDATE file_parts
+SET copy_connection_id = NULL, copy_object_id = NULL
+WHERE user_id = $1 AND copy_connection_id = $2
+`
+
+type ClearPartCopiesOnConnectionForOwnerParams struct {
+	UserID           uuid.UUID
+	CopyConnectionID uuid.NullUUID
+}
+
+func (q *Queries) ClearPartCopiesOnConnectionForOwner(ctx context.Context, arg ClearPartCopiesOnConnectionForOwnerParams) error {
+	_, err := q.db.Exec(ctx, clearPartCopiesOnConnectionForOwner, arg.UserID, arg.CopyConnectionID)
+	return err
+}
+
 const createConnection = `-- name: CreateConnection :one
 INSERT INTO storage_connections (id, user_id, provider, name, settings, secret_key_id, secret_ciphertext)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -70,6 +103,49 @@ type DeleteConnectionForOwnerParams struct {
 
 func (q *Queries) DeleteConnectionForOwner(ctx context.Context, arg DeleteConnectionForOwnerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteConnectionForOwner, arg.UserID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSharesOfPromotedFilesForOwner = `-- name: DeleteSharesOfPromotedFilesForOwner :exec
+DELETE FROM file_shares
+WHERE file_id IN (
+    SELECT f.id FROM files f
+    WHERE f.user_id = $1 AND f.connection_id = $2 AND f.copy_connection_id IS NOT NULL AND f.copy_object_id IS NOT NULL
+)
+`
+
+type DeleteSharesOfPromotedFilesForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// Before an account goes, a file with a copy elsewhere moves over to its copy, so it
+// stays. Its links are in the account that's going, so Tributary lets go of them.
+func (q *Queries) DeleteSharesOfPromotedFilesForOwner(ctx context.Context, arg DeleteSharesOfPromotedFilesForOwnerParams) error {
+	_, err := q.db.Exec(ctx, deleteSharesOfPromotedFilesForOwner, arg.UserID, arg.ConnectionID)
+	return err
+}
+
+const deleteSplitFilesOnConnectionForOwner = `-- name: DeleteSplitFilesOnConnectionForOwner :execrows
+DELETE FROM files f
+WHERE f.user_id = $1 AND f.parts > 0
+  AND EXISTS (SELECT 1 FROM file_parts p WHERE p.file_id = f.id AND p.connection_id = $2)
+`
+
+type DeleteSplitFilesOnConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// A split file can't be read with a part gone, so removing an account that holds one of
+// its parts, with no copy elsewhere, removes it. Its other parts and their copies stay in
+// their accounts, as a removed account's files stay in it, so linking the account again
+// brings the file back with them.
+func (q *Queries) DeleteSplitFilesOnConnectionForOwner(ctx context.Context, arg DeleteSplitFilesOnConnectionForOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSplitFilesOnConnectionForOwner, arg.UserID, arg.ConnectionID)
 	if err != nil {
 		return 0, err
 	}
@@ -296,6 +372,62 @@ func (q *Queries) ListUnreachableConnections(ctx context.Context) ([]ListUnreach
 		return nil, err
 	}
 	return items, nil
+}
+
+const promoteCopiesFromConnectionForOwner = `-- name: PromoteCopiesFromConnectionForOwner :execrows
+UPDATE files
+SET connection_id = copy_connection_id,
+    object_id = copy_object_id,
+    copy_connection_id = NULL,
+    copy_object_id = NULL
+WHERE user_id = $1 AND connection_id = $2 AND copy_connection_id IS NOT NULL AND copy_object_id IS NOT NULL
+`
+
+type PromoteCopiesFromConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+func (q *Queries) PromoteCopiesFromConnectionForOwner(ctx context.Context, arg PromoteCopiesFromConnectionForOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, promoteCopiesFromConnectionForOwner, arg.UserID, arg.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const promotePartCopiesFromConnectionForOwner = `-- name: PromotePartCopiesFromConnectionForOwner :one
+WITH promoted AS (
+    UPDATE file_parts p
+    SET connection_id = p.copy_connection_id,
+        object_id = p.copy_object_id,
+        copy_connection_id = NULL,
+        copy_object_id = NULL
+    WHERE p.user_id = $1 AND p.connection_id = $2
+      AND p.copy_connection_id IS NOT NULL AND p.copy_object_id IS NOT NULL
+      AND p.copy_connection_id <> $2
+    RETURNING p.file_id, p.part_index, p.connection_id, p.object_id
+),
+whole AS (
+    UPDATE files f
+    SET connection_id = promoted.connection_id, object_id = promoted.object_id
+    FROM promoted
+    WHERE f.id = promoted.file_id AND promoted.part_index = 0
+)
+SELECT count(DISTINCT file_id) FROM promoted
+`
+
+type PromotePartCopiesFromConnectionForOwnerParams struct {
+	UserID       uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// The same for the parts of split files.
+func (q *Queries) PromotePartCopiesFromConnectionForOwner(ctx context.Context, arg PromotePartCopiesFromConnectionForOwnerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, promotePartCopiesFromConnectionForOwner, arg.UserID, arg.ConnectionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const recordConnectionCheck = `-- name: RecordConnectionCheck :exec

@@ -46,6 +46,10 @@ const (
 	codePasswordNotSet     = "password_not_set"
 	codePasswordUnchanged  = "password_unchanged"
 	codeOwnAccount         = "own_account"
+	codeInvalidCode        = "invalid_code"
+	codeChallengeExpired   = "two_factor_expired"
+	codeTwoFactorEnabled   = "two_factor_enabled"
+	codeTwoFactorOff       = "two_factor_off"
 )
 
 // Codes sent to the UI in the error query parameter after a Google redirect.
@@ -72,6 +76,7 @@ type Handler struct {
 	loginByIP   *httpx.RateLimiter
 	loginByUser *httpx.RateLimiter
 	signUpsByIP *httpx.RateLimiter
+	codesByUser *httpx.RateLimiter
 }
 
 // NewHandler returns a Handler for service. Pass a nil google to turn Google
@@ -84,6 +89,7 @@ func NewHandler(service *Service, google GoogleClient, logger *slog.Logger) *Han
 		loginByIP:   httpx.NewRateLimiter(loginEveryByIP, loginBurst),
 		loginByUser: httpx.NewRateLimiter(loginEveryByUser, loginBurst),
 		signUpsByIP: httpx.NewRateLimiter(signUpEvery, signUpBurst),
+		codesByUser: httpx.NewRateLimiter(codeEveryByUser, codeBurst),
 	}
 }
 
@@ -134,6 +140,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	issued, err := h.service.Login(r.Context(), body.Email, body.Password, clientFrom(r))
 	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	if issued.Challenge != "" {
+		setChallengeCookie(w, issued.Challenge)
+		httpx.WriteJSON(w, http.StatusAccepted, apigen.TwoFactorChallenge{TwoFactorRequired: true})
 		return
 	}
 	setSessionCookie(w, issued)
@@ -312,6 +323,11 @@ func (h *Handler) GoogleCallback(w http.ResponseWriter, r *http.Request, params 
 		redirectError(w, r, failureTarget, h.redirectCode(r, err))
 		return
 	}
+	if issued.Challenge != "" {
+		setChallengeCookie(w, issued.Challenge)
+		http.Redirect(w, r, "/sign-in?step=code", http.StatusFound)
+		return
+	}
 	setSessionCookie(w, issued)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
@@ -373,6 +389,14 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidAPIKey, "Give the key a name and at least one permission.")
 	case errors.Is(err, ErrNoPassword):
 		httpx.WriteError(w, r, http.StatusBadRequest, codePasswordNotSet, "This account signs in with Google and has no password.")
+	case errors.Is(err, ErrInvalidCode):
+		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidCode, "That code isn't right. Check it and try again.")
+	case errors.Is(err, ErrChallengeExpired):
+		httpx.WriteError(w, r, http.StatusUnauthorized, codeChallengeExpired, "That took too long. Sign in again.")
+	case errors.Is(err, ErrTwoFactorEnabled):
+		httpx.WriteError(w, r, http.StatusConflict, codeTwoFactorEnabled, "Two-factor sign-in is already on.")
+	case errors.Is(err, ErrTwoFactorOff):
+		httpx.WriteError(w, r, http.StatusConflict, codeTwoFactorOff, "Two-factor sign-in isn't on.")
 	case errors.Is(err, ErrSessionNotFound), errors.Is(err, ErrAPIKeyNotFound), errors.Is(err, ErrUserNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "Not found.")
 	default:
@@ -436,6 +460,7 @@ func toAPIUser(u User) apigen.User {
 		GoogleLinked:       u.GoogleLinked,
 		CreatedAt:          u.CreatedAt,
 		MustChangePassword: u.MustChangePassword,
+		TwoFactorEnabled:   u.TwoFactorEnabled,
 	}
 }
 

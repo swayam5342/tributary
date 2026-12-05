@@ -46,6 +46,7 @@ export const sessionsQuery = queryOptions({
   },
 });
 
+/** Signs in, or reports that the account wants a code before it does. */
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -56,7 +57,70 @@ export function useLogin() {
       }
       return data;
     },
+    onSuccess: (result) => {
+      if (!("two_factor_required" in result)) {
+        queryClient.setQueryData(meQuery.queryKey, result);
+      }
+    },
+  });
+}
+
+/** Finishes a sign-in that's waiting for a code. */
+export function useCompleteSignIn() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => {
+      const { data, error } = await api.POST("/api/v1/auth/login/code", { body: { code } });
+      if (!data) {
+        throw toApiError(error);
+      }
+      return data;
+    },
     onSuccess: (user) => queryClient.setQueryData(meQuery.queryKey, user),
+  });
+}
+
+export function useStartTwoFactor() {
+  return useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/auth/two-factor/setup");
+      if (!data) {
+        throw toApiError(error);
+      }
+      return data;
+    },
+  });
+}
+
+export function useEnableTwoFactor() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => {
+      const { data, error } = await api.POST("/api/v1/auth/two-factor/enable", { body: { code } });
+      if (!data) {
+        throw toApiError(error);
+      }
+      return data.codes;
+    },
+    // Turning it on signs out the other devices.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: sessionsQuery.queryKey }),
+        queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
+      ]),
+  });
+}
+
+export function useDisableTwoFactor() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: components["schemas"]["DisableTwoFactor"]) => {
+      const { error, response } = await api.POST("/api/v1/auth/two-factor/disable", { body });
+      if (!response.ok) {
+        throw toApiError(error);
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
   });
 }
 

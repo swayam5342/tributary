@@ -30,6 +30,7 @@ var ErrInvalidSettings = errors.New("invalid settings")
 type Settings struct {
 	MaxUploadBytes int64
 	GoogleLinks    bool
+	SplitFiles     bool
 	FileChecks     bool
 	FileCheckHours int
 	FileCheckMB    int
@@ -39,6 +40,7 @@ type Settings struct {
 type Update struct {
 	MaxUploadBytes *int64
 	GoogleLinks    *bool
+	SplitFiles     *bool
 	FileChecks     *bool
 	FileCheckHours *int
 	FileCheckMB    *int
@@ -98,6 +100,10 @@ func readSettings(ctx context.Context, store *Store) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	split, err := store.SplitFilesEnabled(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
 	checks, err := store.FileChecksEnabled(ctx)
 	if err != nil {
 		return Settings{}, err
@@ -110,7 +116,7 @@ func readSettings(ctx context.Context, store *Store) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{MaxUploadBytes: limit, GoogleLinks: links, FileChecks: checks, FileCheckHours: hours, FileCheckMB: megabytes}, nil
+	return Settings{MaxUploadBytes: limit, GoogleLinks: links, SplitFiles: split, FileChecks: checks, FileCheckHours: hours, FileCheckMB: megabytes}, nil
 }
 
 // UpdateSettings saves new settings and records who changed them.
@@ -130,6 +136,9 @@ func (s *Service) UpdateSettings(ctx context.Context, actor uuid.UUID, ip string
 	}
 	if next.GoogleLinks != nil {
 		changes[settingGoogleLinks] = *next.GoogleLinks
+	}
+	if next.SplitFiles != nil {
+		changes[settingSplitFiles] = *next.SplitFiles
 	}
 	if next.FileChecks != nil {
 		changes[settingFileChecks] = *next.FileChecks

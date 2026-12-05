@@ -562,6 +562,46 @@ func runFolders(t *testing.T, p provider.Provider) {
 		}
 	})
 
+	t.Run("private tags come back in listings and descriptions", func(t *testing.T) {
+		tags := map[string]string{"tributary_part": "a/0/2/0/10"}
+		session, err := p.BeginResumable(ctx, provider.Resumable{Name: "tagged.bin", Size: 1, Properties: tags})
+		if err != nil {
+			t.Fatalf("BeginResumable: %v", err)
+		}
+		state, err := p.PutChunk(ctx, session, provider.Chunk{Length: 1, Total: 1, Body: strings.NewReader("x")})
+		if err != nil || state.Object == nil {
+			t.Fatalf("PutChunk: %+v, %v", state, err)
+		}
+		t.Cleanup(func() { _ = p.Delete(ctx, state.Object.ID) })
+		if got := everything(t)[state.Object.ID]; got.Properties["tributary_part"] != "a/0/2/0/10" {
+			t.Errorf("listed = %+v", got)
+		}
+		described, err := p.Describe(ctx, state.Object.ID)
+		if err != nil || described.Properties["tributary_part"] != "a/0/2/0/10" {
+			t.Errorf("described = %+v, %v", described, err)
+		}
+	})
+
+	t.Run("a tag can be set and removed on its own", func(t *testing.T) {
+		object, err := p.Put(ctx, provider.Upload{Name: "tag-me.txt", ContentType: "text/plain", Body: strings.NewReader("x")})
+		if err != nil {
+			t.Fatalf("Put: %v", err)
+		}
+		t.Cleanup(func() { _ = p.Delete(ctx, object.ID) })
+		for _, tag := range [][2]string{{"one", "1"}, {"two", "2"}, {"one", ""}} {
+			if err := p.Tag(ctx, object.ID, tag[0], tag[1]); err != nil {
+				t.Fatalf("Tag(%s=%q): %v", tag[0], tag[1], err)
+			}
+		}
+		described, err := p.Describe(ctx, object.ID)
+		if err != nil || len(described.Properties) != 1 || described.Properties["two"] != "2" {
+			t.Errorf("described = %+v, %v", described.Properties, err)
+		}
+		if err := p.Tag(ctx, "missing", "one", "1"); !errors.Is(err, provider.ErrObjectNotFound) {
+			t.Errorf("Tag on a missing object: %v", err)
+		}
+	})
+
 	t.Run("an object can be renamed", func(t *testing.T) {
 		id := folder(t, "", "Before")
 		if err := p.Rename(ctx, id, "After"); err != nil {
