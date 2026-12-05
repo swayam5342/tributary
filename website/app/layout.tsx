@@ -12,7 +12,7 @@ import { Reveal } from "@/components/reveal";
 export const metadata: Metadata = {
   title: { default: "Tributary: many Google Drives, one pool", template: "%s | Tributary" },
   description: "An open-source, self-hosted file manager that joins your Google Drive accounts into one pool of storage.",
-  icons: { icon: "/mark.svg" },
+  icons: { icon: "/tributary-favicon.svg" },
   metadataBase: new URL("https://tributary.swayam.li"),
   openGraph: {
     title: "Tributary: many Google Drives, one pool",
