@@ -368,6 +368,25 @@ func (p *Provider) CreateFolder(ctx context.Context, parent, name string) (strin
 	return created.Id, nil
 }
 
+// Tag implements provider.Provider. An empty value is sent as null, which is how Drive
+// removes one entry and leaves the rest.
+func (p *Provider) Tag(ctx context.Context, id, key, value string) error {
+	file := &drive.File{AppProperties: map[string]string{}, ForceSendFields: []string{"AppProperties"}}
+	if value == "" {
+		file.NullFields = []string{"AppProperties." + key}
+	} else {
+		file.AppProperties[key] = value
+	}
+	_, err := p.service.Files.Update(id, file).Fields("id").Context(ctx).Do()
+	if isNotFound(err) {
+		return provider.ErrObjectNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("tag: %w", err)
+	}
+	return nil
+}
+
 // Rename implements provider.Provider.
 func (p *Provider) Rename(ctx context.Context, id, name string) error {
 	_, err := p.service.Files.Update(id, &drive.File{Name: name}).Fields("id").Context(ctx).Do()

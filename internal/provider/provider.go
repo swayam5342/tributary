@@ -160,6 +160,10 @@ type Provider interface {
 	CreateFolder(ctx context.Context, parent, name string) (string, error)
 	// Rename changes an object's name.
 	Rename(ctx context.Context, id, name string) error
+	// Tag sets one of an object's private tags, or removes it if value is empty. Only
+	// Tributary sees them, and they stay with the object, which is what lets a sync
+	// recover it after a lost database.
+	Tag(ctx context.Context, id, key, value string) error
 	// Move puts an object inside parent, or in Tributary's own folder if parent is empty.
 	Move(ctx context.Context, id, parent string) error
 	// Trash moves an object to the account's trash, where its owner can still get it
