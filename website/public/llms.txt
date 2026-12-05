@@ -1,0 +1,32 @@
+# Tributary
+
+> Tributary is an open-source, self-hosted file manager that joins several Google Drive accounts into one pool of storage. You upload, organise, preview and share files from one web app, and every file stays in your own Google Drive.
+
+It runs with Docker as a Go API server, a Node web server and PostgreSQL. Google Drive is the only storage: Tributary keeps the records, and the files live in the linked accounts.
+
+- Each file is stored whole in one account, chosen by most free space, round robin or a priority order. With splitting turned on, a file too big for any one account is stored in parts across several.
+- A file or folder can keep a second copy in another account, which is read if the first account fails.
+- Folders can be encrypted (AES-256-GCM) before their files reach Google.
+- Files can have public Google links, if the admin turns links on. Links can expire and are listed on one page.
+- Two-factor sign-in, API keys, an audit log, trash, duplicates and search.
+- If the database is lost, a sync rebuilds it from what's in the linked accounts.
+
+## Docs
+
+- [Self-hosting guide](https://tributary.swayam.li/self-host): install with Docker Compose, connect Google, reach it from other devices over HTTPS, encrypted folders, second copies, splitting large files, file checks, admin commands, and how to update and back up
+- [API guide](https://tributary.swayam.li/api-guide): API keys, the routes a key can reach, and examples in curl, Python, JavaScript and Go
+- [README](https://raw.githubusercontent.com/swayam5342/tributary/main/README.md): what it does, how it's built, and how to develop it
+- [OpenAPI contract](https://raw.githubusercontent.com/swayam5342/tributary/main/api/openapi.yaml): every route, request and response
+
+## Source
+
+- [GitHub repository](https://github.com/swayam5342/tributary)
+- [docker-compose.yml](https://raw.githubusercontent.com/swayam5342/tributary/main/website/public/docker-compose.yml): what self-hosters run
+- [Changelog](https://raw.githubusercontent.com/swayam5342/tributary/main/CHANGELOG.md)
+- [Docker images](https://hub.docker.com/r/swayam5342/tributary-api): `swayam5342/tributary-api` and `swayam5342/tributary-web`, for amd64 and arm64
+
+## Optional
+
+- [Demo](https://tributary.swayam.li/demo): the real app with made-up files, no sign-in
+- [Privacy](https://tributary.swayam.li/privacy)
+- [Terms](https://tributary.swayam.li/terms)

@@ -6,9 +6,9 @@ import {
   ChevronDown,
   Clock,
   Copy,
-  Database,
   Folder,
   FolderUp,
+  HardDrive,
   Link2,
   ScrollText,
   Search,
@@ -120,7 +120,7 @@ function Sidebar() {
         <NavLink to="/trash" icon={Trash2} label="Trash" />
         <NavLink to="/links" icon={Link2} label="Links" />
         <NavLink to="/duplicates" icon={Copy} label="Duplicates" />
-        <NavLink to="/storage" icon={Database} label="Storage" />
+        <NavLink to="/storage" icon={HardDrive} label="Storage" />
       </nav>
       {user?.role === "admin" && (
         <>
@@ -363,7 +363,7 @@ function MobileTabs() {
       {tab("/", Folder, "Files")}
       {tab("/trash", Trash2, "Trash")}
       {tab("/links", Link2, "Links")}
-      {tab("/storage", Database, "Storage")}
+      {tab("/storage", HardDrive, "Storage")}
       {tab("/account", UserRound, "Account")}
     </nav>
   );
@@ -384,7 +384,7 @@ function Frame() {
   return (
     <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[56px_minmax(0,1fr)_58px] md:grid-cols-[224px_minmax(0,1fr)] md:grid-rows-[64px_minmax(0,1fr)]">
       <Link to="/" search={{}} className="hidden items-center gap-2.5 border-r border-b px-5 text-[17px] font-semibold tracking-tight md:flex">
-        <Mark className="size-6" />
+        <Mark className="size-[1.25em]" />
         Tributary
       </Link>
       <header className="flex min-w-0 items-center gap-3 border-b px-3 md:px-6">

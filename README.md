@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/public/favicon.svg" width="88" height="88" alt="Tributary">
+<img src="web/public/tributary-icon.svg" width="88" height="88" alt="Tributary">
 
 # Tributary
 

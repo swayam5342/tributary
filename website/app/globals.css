@@ -178,8 +178,9 @@ h2 {
 }
 
 .brand svg {
-  width: 26px;
-  height: 26px;
+  /* About 1.4 times the height of the capitals. */
+  width: 1.25em;
+  height: 1.25em;
 }
 
 .nav-links {
@@ -678,6 +679,36 @@ h2 {
 }
 
 /* Documentation */
+.not-found {
+  display: grid;
+  justify-items: center;
+  padding: 140px var(--inset) 160px;
+  text-align: center;
+}
+
+.not-found h1 {
+  margin: 0;
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.not-found p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 28px;
+}
+
 .docs {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
