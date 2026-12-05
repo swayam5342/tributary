@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -36,13 +33,38 @@ const GROUPS: DocGroup[] = [
   },
 ];
 
-const ENV = `cat > .env <<EOF
+const COMPOSE_URL = "https://raw.githubusercontent.com/swayam5342/tributary/main/website/public/docker-compose.yml";
+
+const DOWNLOAD = [
+  { label: "Shell", code: `mkdir tributary && cd tributary\ncurl -fsSLO ${COMPOSE_URL}` },
+  { label: "PowerShell", code: `mkdir tributary; cd tributary\niwr ${COMPOSE_URL} -OutFile docker-compose.yml` },
+];
+
+const ENV = [
+  {
+    label: "Shell",
+    code: `cat > .env <<EOF
 PUBLIC_URL=http://127.0.0.1:3000
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-EOF`;
+EOF`,
+  },
+  {
+    label: "PowerShell",
+    code: `$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$password, $key = [byte[]]::new(24), [byte[]]::new(32)
+$rng.GetBytes($password); $rng.GetBytes($key)
+@"
+PUBLIC_URL=http://127.0.0.1:3000
+POSTGRES_PASSWORD=$(-join ($password | % { $_.ToString("x2") }))
+ENCRYPTION_KEYS=k1:$([Convert]::ToBase64String($key))
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+"@ | Set-Content .env`,
+  },
+];
 
 const COMMANDS = [
   ["version", "Which release this is"],
@@ -59,13 +81,12 @@ const COMMANDS = [
 ];
 
 export default function SelfHost() {
-  const compose = readFileSync(join(process.cwd(), "public", "docker-compose.yml"), "utf8").trimEnd();
   return (
     <DocsShell current="/self-host" title="Self-hosting" lead="Run Tributary on your own machine with Docker. Your files stay in your Google accounts." groups={GROUPS} next={{ href: "/api-guide", label: "API guide" }}>
     <section>
       <h2 id="need">What you need</h2>
       <ul className="plain">
-        <li>A machine with Docker and Docker Compose. The images are built for 64-bit Intel and AMD (amd64).</li>
+        <li>A machine with Docker and Docker Compose. The images are built for amd64 and arm64.</li>
         <li>A Google account to create a free Google Cloud project, which is what lets Tributary reach Drive.</li>
         <li>If you want to use it from other devices, a domain name and HTTPS.</li>
       </ul>
@@ -74,15 +95,12 @@ export default function SelfHost() {
     <section>
       <h2 id="start">Start it</h2>
       <p>
-        Make a folder, then save this as <code>docker-compose.yml</code> inside it, or{" "}
-        <a href="/docker-compose.yml" download>
-          download the file
-        </a>
-        .
+        Make a folder and download <code>docker-compose.yml</code> into it. It runs the app, its database and a daily backup of the
+        database, and you can <a href={COMPOSE_URL}>read it first</a>.
       </p>
-      <CodeTabs samples={[{ label: "docker-compose.yml", code: compose }]} />
+      <CodeTabs samples={DOWNLOAD} />
       <p>Create a <code>.env</code> file beside it, with its own random secrets:</p>
-      <CodeTabs samples={[{ label: "Shell", code: ENV }]} />
+      <CodeTabs samples={ENV} />
       <p>
         Keep a copy of <code>ENCRYPTION_KEYS</code> somewhere safe. Without it, every linked account has to be set up again, and files in encrypted folders can never be read.
       </p>
@@ -212,7 +230,8 @@ export default function SelfHost() {
       <p>To restore one, start from an empty database:</p>
       <CodeTabs samples={[{ label: "Shell", code: "docker compose down -v\ndocker compose up -d postgres\ngunzip -c backups/tributary-2026-11-07-0300.sql.gz | docker compose exec -T postgres psql -U tributary tributary\ndocker compose up -d" }]} />
       <p>
-        With no backup at all, a sync still brings your files and folders back from Drive. The trash, users and keys don't come back.
+        With no backup at all, a sync still brings your files and folders back from Drive, including files added from Drive, second copies
+        and split files. The trash, users and keys don't come back.
       </p>
       <p>
         Ready to build on it? Read the <Link href="/api-guide">API guide</Link>, or see the <a href={GITHUB}>code on GitHub</a>.
