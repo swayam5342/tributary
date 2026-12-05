@@ -528,9 +528,14 @@ func (s *Service) DeleteFile(ctx context.Context, userID, id uuid.UUID, ip strin
 // fails, the record stays so the delete can be tried again; an object that's
 // already gone counts as success, which is what makes a retry safe.
 func (s *Service) destroy(ctx context.Context, userID uuid.UUID, record fileRecord, ip string) error {
-	// Someone's own Drive file isn't Tributary's to delete, so only the record goes.
-	// Every part goes before the record, so a delete that fails partway can be tried again.
-	if !record.External {
+	// Someone's own Drive file isn't Tributary's to delete, so only the record goes, and
+	// the tag that would bring it back. Every part goes before the record, so a delete
+	// that fails partway can be tried again.
+	if record.External {
+		if err := s.untagAdded(ctx, userID, record); err != nil {
+			return err
+		}
+	} else {
 		objects, err := s.objectsOf(ctx, userID, record)
 		if err != nil {
 			return err

@@ -70,7 +70,9 @@ type syncRun struct {
 	// leaving is old copies of moved files, which aren't new files however they look.
 	leaving map[string]bool
 	// copies is the second copies the account holds, by object, with their files.
-	copies map[string]uuid.UUID
+	copies map[string]heldCopy
+	// strayCopies is copies found here with no record, waiting for their files.
+	strayCopies []strayCopy
 	// parts is the parts of split files the account holds, by object, but not first
 	// parts, which are their files' own objects and in the known records.
 	parts map[string]partOnConnection
@@ -182,6 +184,9 @@ func (s *Service) SyncConnection(ctx context.Context, userID, connectionID uuid.
 	if err == nil {
 		err = run.catchUp(ctx, known, sorted)
 	}
+	if err == nil {
+		run.fixTags(ctx, known)
+	}
 	return result, errors.Join(err, s.recordSync(ctx, userID, connectionID, ip, result))
 }
 
@@ -263,8 +268,24 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 		if err != nil {
 			return err
 		}
-		// Outside Tributary's folder is a file someone added and then removed from Tributary.
+		// Outside Tributary's folder is someone's own file. It's in Tributary while it's
+		// tagged, and was removed from Tributary if it isn't.
 		if !inside {
+			if object.Properties[addedTag] == "" {
+				continue
+			}
+			added, err := r.s.importObject(ctx, r.userID, r.connectionID, object, nil, true)
+			if err != nil {
+				return err
+			}
+			if added {
+				result.Added++
+			}
+			continue
+		}
+		// A copy is no file on its own while its file may still turn up.
+		if original := object.Properties[copyTag]; original != "" {
+			r.strayCopies = append(r.strayCopies, strayCopy{object: object, original: original, folder: folder})
 			continue
 		}
 		// A part is no file on its own. It waits for the others, which may be elsewhere.
@@ -285,7 +306,10 @@ func (r *syncRun) importEverything(ctx context.Context, known map[string]fileRec
 	}
 	assembled, err := r.s.assembleStrays(ctx, r.userID)
 	result.Added += assembled
-	return err
+	if err != nil {
+		return err
+	}
+	return r.settleCopies(ctx, result)
 }
 
 // importFile adds a file found in the account. An encrypted one says what it really is in
@@ -343,7 +367,7 @@ func (r *syncRun) removeGoneFiles(ctx context.Context, known map[string]fileReco
 
 // removeGoneCopies forgets second copies deleted from the account, so new ones are made.
 func (r *syncRun) removeGoneCopies(ctx context.Context) error {
-	for objectID, fileID := range r.copies {
+	for objectID, held := range r.copies {
 		if _, seen := r.found.files[objectID]; seen {
 			continue
 		}
@@ -354,7 +378,7 @@ func (r *syncRun) removeGoneCopies(ctx context.Context) error {
 		if exists {
 			continue
 		}
-		if err := r.s.store.ForgetFileCopy(ctx, r.userID, fileID, r.connectionID, objectID); err != nil {
+		if err := r.s.store.ForgetFileCopy(ctx, r.userID, held.fileID, r.connectionID, objectID); err != nil {
 			return err
 		}
 	}

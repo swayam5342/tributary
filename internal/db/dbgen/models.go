@@ -180,6 +180,14 @@ type StorageConnection struct {
 	Draining         bool
 }
 
+type StrayCopy struct {
+	UserID           uuid.UUID
+	ConnectionID     uuid.UUID
+	ObjectID         string
+	OriginalObjectID string
+	FoundAt          time.Time
+}
+
 type StrayPart struct {
 	UserID       uuid.UUID
 	ConnectionID uuid.UUID

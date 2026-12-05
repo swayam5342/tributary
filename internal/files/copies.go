@@ -97,7 +97,12 @@ func (s *Service) makeCopy(ctx context.Context, t transferRecord) error {
 	if err != nil {
 		return failed(failureTarget, err)
 	}
-	copied, err := s.copyObject(ctx, t, from, to, source, provider.Resumable{Name: record.Name, ContentType: storedType(record), Parent: parent})
+	copied, err := s.copyObject(ctx, t, from, to, source, provider.Resumable{
+		Name:        record.Name,
+		ContentType: storedType(record),
+		Parent:      parent,
+		Properties:  map[string]string{copyTag: record.objectID},
+	})
 	if err != nil {
 		return err
 	}

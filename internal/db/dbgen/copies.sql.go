@@ -63,7 +63,7 @@ func (q *Queries) ForgetFileCopyForOwner(ctx context.Context, arg ForgetFileCopy
 }
 
 const listCopiesForConnection = `-- name: ListCopiesForConnection :many
-SELECT id, copy_object_id::text AS copy_object_id
+SELECT id, object_id, copy_object_id::text AS copy_object_id
 FROM files
 WHERE user_id = $1 AND copy_connection_id = $2 AND copy_object_id IS NOT NULL
 `
@@ -75,6 +75,7 @@ type ListCopiesForConnectionParams struct {
 
 type ListCopiesForConnectionRow struct {
 	ID           uuid.UUID
+	ObjectID     string
 	CopyObjectID string
 }
 
@@ -87,7 +88,7 @@ func (q *Queries) ListCopiesForConnection(ctx context.Context, arg ListCopiesFor
 	items := []ListCopiesForConnectionRow{}
 	for rows.Next() {
 		var i ListCopiesForConnectionRow
-		if err := rows.Scan(&i.ID, &i.CopyObjectID); err != nil {
+		if err := rows.Scan(&i.ID, &i.ObjectID, &i.CopyObjectID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

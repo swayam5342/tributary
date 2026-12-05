@@ -115,7 +115,7 @@ func (s *Store) releaseFileCopy(ctx context.Context, userID, id uuid.UUID, conne
 
 // CopiesForConnection lists the copies an account holds, by object, which a sync must
 // neither import nor treat as files.
-func (s *Store) CopiesForConnection(ctx context.Context, userID, connectionID uuid.UUID) (map[string]uuid.UUID, error) {
+func (s *Store) CopiesForConnection(ctx context.Context, userID, connectionID uuid.UUID) (map[string]heldCopy, error) {
 	rows, err := s.queries.ListCopiesForConnection(ctx, dbgen.ListCopiesForConnectionParams{
 		UserID:           userID,
 		CopyConnectionID: uuid.NullUUID{UUID: connectionID, Valid: true},
@@ -123,9 +123,9 @@ func (s *Store) CopiesForConnection(ctx context.Context, userID, connectionID uu
 	if err != nil {
 		return nil, fmt.Errorf("list copies: %w", err)
 	}
-	copies := make(map[string]uuid.UUID, len(rows))
+	copies := make(map[string]heldCopy, len(rows))
 	for _, row := range rows {
-		copies[row.CopyObjectID] = row.ID
+		copies[row.CopyObjectID] = heldCopy{fileID: row.ID, of: row.ObjectID}
 	}
 	return copies, nil
 }

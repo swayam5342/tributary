@@ -104,7 +104,7 @@ WHERE f.id = old.id
 RETURNING old.copy_connection_id AS old_connection_id, old.copy_object_id AS old_object_id;
 
 -- name: ListCopiesForConnection :many
-SELECT id, copy_object_id::text AS copy_object_id
+SELECT id, object_id, copy_object_id::text AS copy_object_id
 FROM files
 WHERE user_id = $1 AND copy_connection_id = $2 AND copy_object_id IS NOT NULL;
 
