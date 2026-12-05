@@ -11,6 +11,10 @@ import { pipeline } from "node:stream";
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
+  // The one <style> Radix's scroll lock adds. Its text is fixed because the page scrolls in
+  // `main`, never the body, so it has no scrollbar gap. A library update that changes it
+  // only brings back a harmless console error. Recompute from that error's hash.
+  "style-src 'self' 'sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='",
   "img-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'self'",
