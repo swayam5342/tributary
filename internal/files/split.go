@@ -64,7 +64,12 @@ func parsePartTag(properties map[string]string) (partInfo, bool) {
 	}
 	numbers := make([]int64, 4)
 	for i, field := range fields[1:] {
-		if numbers[i], err = strconv.ParseInt(field, 10, 64); err != nil || numbers[i] < 0 {
+		// The index and count become ints, so they're held to 32 bits, which an int always fits.
+		bits := 64
+		if i < 2 {
+			bits = 32
+		}
+		if numbers[i], err = strconv.ParseInt(field, 10, bits); err != nil || numbers[i] < 0 {
 			return partInfo{}, false
 		}
 	}
