@@ -668,7 +668,7 @@ function Browser({
                   </button>
                 }
                 size={formatBytes(file.size)}
-                account={accountName(file.connection_id)}
+                account={file.parts > 0 ? `${file.parts} parts, across accounts` : accountName(file.connection_id)}
                 date={formatDate(file.created_at)}
                 {...fileProps(file)}
               />
