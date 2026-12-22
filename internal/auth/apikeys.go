@@ -83,7 +83,7 @@ func validateAPIKey(rawName string, scopes []string) (string, error) {
 		return "", ErrInvalidAPIKey
 	}
 	for _, scope := range scopes {
-		if scope != httpx.ScopeFilesRead && scope != httpx.ScopeFilesWrite {
+		if scope != httpx.ScopeFilesRead && scope != httpx.ScopeFilesWrite && scope != httpx.ScopeFilesEncryption {
 			return "", ErrInvalidAPIKey
 		}
 	}

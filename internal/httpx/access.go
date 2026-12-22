@@ -24,6 +24,9 @@ const adminPrefix = "/api/v1/admin/"
 const (
 	ScopeFilesRead  = "files:read"
 	ScopeFilesWrite = "files:write"
+	// ScopeFilesEncryption is apart from files:write, so a leaked write key can't
+	// turn encryption off and have later uploads reach Drive readable.
+	ScopeFilesEncryption = "files:encryption"
 )
 
 // publicRoutes are the only routes reachable without a session. Everything else
@@ -43,27 +46,28 @@ var publicRoutes = map[string]bool{
 // Permanent deletes are left out on purpose: a leaked key can move files to the
 // trash but can't destroy them.
 var keyRoutes = map[string]string{
-	"GET /api/v1/files":                 ScopeFilesRead,
-	"POST /api/v1/files":                ScopeFilesWrite,
-	"GET /api/v1/files/{id}":            ScopeFilesRead,
-	"PATCH /api/v1/files/{id}":          ScopeFilesWrite,
-	"GET /api/v1/files/{id}/content":    ScopeFilesRead,
-	"GET /api/v1/files/{id}/thumbnail":  ScopeFilesRead,
-	"POST /api/v1/files/{id}/move":      ScopeFilesWrite,
-	"POST /api/v1/files/{id}/trash":     ScopeFilesWrite,
-	"POST /api/v1/files/{id}/restore":   ScopeFilesWrite,
-	"POST /api/v1/folders":              ScopeFilesWrite,
-	"PATCH /api/v1/folders/{id}":        ScopeFilesWrite,
-	"POST /api/v1/folders/{id}/move":    ScopeFilesWrite,
-	"POST /api/v1/folders/{id}/trash":   ScopeFilesWrite,
-	"POST /api/v1/folders/{id}/restore": ScopeFilesWrite,
-	"GET /api/v1/trash":                 ScopeFilesRead,
-	"GET /api/v1/search":                ScopeFilesRead,
-	"GET /api/v1/uploads":               ScopeFilesWrite,
-	"POST /api/v1/uploads":              ScopeFilesWrite,
-	"GET /api/v1/uploads/{id}":          ScopeFilesWrite,
-	"DELETE /api/v1/uploads/{id}":       ScopeFilesWrite,
-	"PUT /api/v1/uploads/{id}/chunk":    ScopeFilesWrite,
+	"GET /api/v1/files":                   ScopeFilesRead,
+	"POST /api/v1/files":                  ScopeFilesWrite,
+	"GET /api/v1/files/{id}":              ScopeFilesRead,
+	"PATCH /api/v1/files/{id}":            ScopeFilesWrite,
+	"GET /api/v1/files/{id}/content":      ScopeFilesRead,
+	"GET /api/v1/files/{id}/thumbnail":    ScopeFilesRead,
+	"POST /api/v1/files/{id}/move":        ScopeFilesWrite,
+	"POST /api/v1/files/{id}/trash":       ScopeFilesWrite,
+	"POST /api/v1/files/{id}/restore":     ScopeFilesWrite,
+	"POST /api/v1/folders":                ScopeFilesWrite,
+	"PATCH /api/v1/folders/{id}":          ScopeFilesWrite,
+	"POST /api/v1/folders/{id}/move":      ScopeFilesWrite,
+	"POST /api/v1/folders/{id}/trash":     ScopeFilesWrite,
+	"POST /api/v1/folders/{id}/restore":   ScopeFilesWrite,
+	"PUT /api/v1/folders/{id}/encryption": ScopeFilesEncryption,
+	"GET /api/v1/trash":                   ScopeFilesRead,
+	"GET /api/v1/search":                  ScopeFilesRead,
+	"GET /api/v1/uploads":                 ScopeFilesWrite,
+	"POST /api/v1/uploads":                ScopeFilesWrite,
+	"GET /api/v1/uploads/{id}":            ScopeFilesWrite,
+	"DELETE /api/v1/uploads/{id}":         ScopeFilesWrite,
+	"PUT /api/v1/uploads/{id}/chunk":      ScopeFilesWrite,
 }
 
 // passwordChangeRoutes are all that's left while someone has to replace a password

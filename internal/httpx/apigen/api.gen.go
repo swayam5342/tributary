@@ -16,13 +16,16 @@ import (
 
 // Defines values for APIKeyScopes.
 const (
-	APIKeyScopesFilesRead  APIKeyScopes = "files:read"
-	APIKeyScopesFilesWrite APIKeyScopes = "files:write"
+	APIKeyScopesFilesEncryption APIKeyScopes = "files:encryption"
+	APIKeyScopesFilesRead       APIKeyScopes = "files:read"
+	APIKeyScopesFilesWrite      APIKeyScopes = "files:write"
 )
 
 // Valid indicates whether the value is a known member of the APIKeyScopes enum.
 func (e APIKeyScopes) Valid() bool {
 	switch e {
+	case APIKeyScopesFilesEncryption:
+		return true
 	case APIKeyScopesFilesRead:
 		return true
 	case APIKeyScopesFilesWrite:
@@ -34,13 +37,16 @@ func (e APIKeyScopes) Valid() bool {
 
 // Defines values for APIKeyInputScopes.
 const (
-	APIKeyInputScopesFilesRead  APIKeyInputScopes = "files:read"
-	APIKeyInputScopesFilesWrite APIKeyInputScopes = "files:write"
+	APIKeyInputScopesFilesEncryption APIKeyInputScopes = "files:encryption"
+	APIKeyInputScopesFilesRead       APIKeyInputScopes = "files:read"
+	APIKeyInputScopesFilesWrite      APIKeyInputScopes = "files:write"
 )
 
 // Valid indicates whether the value is a known member of the APIKeyInputScopes enum.
 func (e APIKeyInputScopes) Valid() bool {
 	switch e {
+	case APIKeyInputScopesFilesEncryption:
+		return true
 	case APIKeyInputScopesFilesRead:
 		return true
 	case APIKeyInputScopesFilesWrite:
