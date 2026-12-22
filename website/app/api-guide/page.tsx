@@ -61,6 +61,7 @@ const WRITE = [
   ["Move a folder", "POST /api/v1/folders/{id}/move"],
   ["Trash a folder", "POST /api/v1/folders/{id}/trash"],
   ["Restore a folder", "POST /api/v1/folders/{id}/restore"],
+  ["Encrypt new files in a folder, or stop", "PUT /api/v1/folders/{id}/encryption"],
   ["List unfinished uploads", "GET /api/v1/uploads"],
   ["Start a resumable upload", "POST /api/v1/uploads"],
   ["See how far an upload got", "GET /api/v1/uploads/{id}"],
