@@ -319,11 +319,11 @@ type APIKey struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// ExpiresAt When the key stops working. Null means never.
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at"`
 
 	// FolderId The folder the key is limited to. It reaches only what's inside, and treats the folder as its top level.
-	FolderId   *openapi_types.UUID `json:"folder_id,omitempty"`
-	FolderName *string             `json:"folder_name,omitempty"`
+	FolderId   *openapi_types.UUID `json:"folder_id"`
+	FolderName *string             `json:"folder_name"`
 	Id         openapi_types.UUID  `json:"id"`
 	LastUsedAt *time.Time          `json:"last_used_at"`
 	Name       string              `json:"name"`

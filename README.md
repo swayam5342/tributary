@@ -20,7 +20,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/media/files-light.webp">
-  <img alt="The Tributary file browser, showing folders and a grid of photos, with the storage pool in the sidebar" src="docs/media/files-dark.webp">
+  <img alt="The Tributary file browser, showing a folder of old maps of the Ganga, with the storage pool in the sidebar" src="docs/media/files-dark.webp">
 </picture>
 
 <br>
@@ -79,20 +79,24 @@
 
 <table>
   <tr>
-    <td width="50%"><img alt="Three accounts on the Storage page showing how full each one is, with files moving between them" src="docs/media/storage.webp"><br><b>Your pool.</b> See how full each account is, and follow files moving between them.</td>
+    <td width="50%"><img alt="Three accounts on the Storage page showing how full each one is, with the upload routing below" src="docs/media/storage.webp"><br><b>Your pool.</b> See how full each account is, and follow files moving between them.</td>
     <td width="50%"><img alt="The upload panel showing three files going up, each with its own progress" src="docs/media/uploading.webp"><br><b>Uploads.</b> Pause, resume, and pick up after a lost connection.</td>
   </tr>
   <tr>
-    <td><img alt="A large photo open in the viewer, with its details alongside" src="docs/media/viewer.webp"><br><b>Preview.</b> Images, video and PDFs open in the app.</td>
+    <td><img alt="An old map open in the viewer, with its details alongside" src="docs/media/viewer.webp"><br><b>Preview.</b> Images, video and PDFs open in the app.</td>
     <td><img alt="The Google link dialog, with roles for viewer, commenter and editor, and a choice of expiry" src="docs/media/link.webp"><br><b>Google links.</b> Choose what people can do, and when the link ends.</td>
   </tr>
   <tr>
     <td><img alt="Files in a list, with their size, the account each is stored in, and the date added" src="docs/media/list.webp"><br><b>List view.</b> Sort by name, date or size, and see which account holds each file.</td>
     <td align="center"><img alt="The file browser on a phone" src="docs/media/phone.webp" width="240"><br><b>On your phone.</b> The whole app works on a small screen.</td>
   </tr>
+  <tr>
+    <td><img alt="The Alerts section of the account page, sending to ntfy and to notifications on two devices" src="docs/media/alerts.webp"><br><b>Alerts.</b> Hear when an account breaks or fills up, or a file goes missing.</td>
+    <td align="center"><img alt="Three files shared from another app on a phone, with a choice of folder to upload them to" src="docs/media/share.webp" width="240"><br><b>Share to it.</b> On Android, send files from other apps straight into a folder.</td>
+  </tr>
 </table>
 
-These show a demo with made-up accounts and [free sample photos](docs/media/CREDITS.md).
+These show a demo with made-up accounts and [public domain maps](docs/media/CREDITS.md).
 
 <br>
 

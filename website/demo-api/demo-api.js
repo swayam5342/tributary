@@ -69,7 +69,7 @@
       file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
     },
     jobs: Object.fromEntries(
-      ["file_sync", "file_transfers", "share_expiry", "file_check", "quota_sync", "session_cleanup", "upload_cleanup"]
+      ["file_sync", "file_transfers", "share_expiry", "file_check", "alerts", "quota_sync", "session_cleanup", "upload_cleanup"]
         .map((name, i) => [name, new Date(Date.now() - (i + 1) * 4 * 60000).toISOString()]),
     ),
   };

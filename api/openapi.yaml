@@ -2186,7 +2186,7 @@ components:
           description: Null moves it to the top level.
     APIKey:
       type: object
-      required: [id, name, prefix, scopes, created_at, last_used_at]
+      required: [id, name, prefix, scopes, folder_id, folder_name, expires_at, created_at, last_used_at]
       properties:
         id:
           type: string
