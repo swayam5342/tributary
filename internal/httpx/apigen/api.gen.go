@@ -58,9 +58,10 @@ func (e APIKeyInputScopes) Valid() bool {
 
 // Defines values for AlertKind.
 const (
-	Discord AlertKind = "discord"
-	Json    AlertKind = "json"
-	Ntfy    AlertKind = "ntfy"
+	Discord  AlertKind = "discord"
+	Json     AlertKind = "json"
+	Ntfy     AlertKind = "ntfy"
+	Telegram AlertKind = "telegram"
 )
 
 // Valid indicates whether the value is a known member of the AlertKind enum.
@@ -71,6 +72,8 @@ func (e AlertKind) Valid() bool {
 	case Json:
 		return true
 	case Ntfy:
+		return true
+	case Telegram:
 		return true
 	default:
 		return false
@@ -368,14 +371,14 @@ type AccountFiles struct {
 
 // AlertInput defines model for AlertInput.
 type AlertInput struct {
-	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, a Telegram bot's sendMessage, or a JSON body with title, message and event for anything else.
 	Kind AlertKind `json:"kind"`
 
-	// Url Where to send alerts, such as https://ntfy.sh/your-topic or a Discord webhook address.
+	// Url Where to send alerts, such as https://ntfy.sh/your-topic, a Discord webhook address, or for Telegram https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>.
 	Url string `json:"url"`
 }
 
-// AlertKind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+// AlertKind How alerts are sent: ntfy's publish format, a Discord webhook, a Telegram bot's sendMessage, or a JSON body with title, message and event for anything else.
 type AlertKind string
 
 // AlertSettings defines model for AlertSettings.
@@ -385,7 +388,7 @@ type AlertSettings struct {
 	// Host The host alerts go to. The rest of the address is a secret and stays on the server.
 	Host *string `json:"host,omitempty"`
 
-	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, a Telegram bot's sendMessage, or a JSON body with title, message and event for anything else.
 	Kind *AlertKind `json:"kind,omitempty"`
 }
 

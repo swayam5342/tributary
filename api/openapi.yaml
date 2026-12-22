@@ -2193,10 +2193,10 @@ components:
           description: How many days the key works for. Left out, it never expires.
     AlertKind:
       type: string
-      enum: [ntfy, discord, json]
+      enum: [ntfy, discord, telegram, json]
       description: >
-        How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body
-        with title, message and event for anything else.
+        How alerts are sent: ntfy's publish format, a Discord webhook, a Telegram bot's
+        sendMessage, or a JSON body with title, message and event for anything else.
     AlertSettings:
       type: object
       required: [configured]
@@ -2216,7 +2216,9 @@ components:
           $ref: "#/components/schemas/AlertKind"
         url:
           type: string
-          description: Where to send alerts, such as https://ntfy.sh/your-topic or a Discord webhook address.
+          description: >
+            Where to send alerts, such as https://ntfy.sh/your-topic, a Discord webhook address,
+            or for Telegram https://api.telegram.org/bot<token>/sendMessage?chat_id=<chat>.
     APIKeyCreated:
       type: object
       required: [key, token]

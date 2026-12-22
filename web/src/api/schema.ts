@@ -419,7 +419,7 @@ export interface components {
       /** 1 to 3650. Null or missing never expires. */
       expires_in_days?: number | null;
     };
-    AlertKind: "ntfy" | "discord" | "json";
+    AlertKind: "ntfy" | "discord" | "telegram" | "json";
     AlertSettings: {
       configured: boolean;
       kind?: components["schemas"]["AlertKind"];

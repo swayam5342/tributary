@@ -21,7 +21,7 @@ ALTER TABLE file_problems ADD COLUMN alerted_at timestamptz;
 -- so it's sealed like a token, bound to the user.
 CREATE TABLE alert_targets (
     user_id        uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-    kind           text NOT NULL CHECK (kind IN ('ntfy', 'discord', 'json')),
+    kind           text NOT NULL CHECK (kind IN ('ntfy', 'discord', 'telegram', 'json')),
     url_key_id     text NOT NULL,
     url_ciphertext bytea NOT NULL,
     -- Only the host, so the owner can see where alerts go.

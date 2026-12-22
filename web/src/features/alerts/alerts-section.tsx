@@ -13,8 +13,14 @@ type Kind = components["schemas"]["AlertKind"];
 const KINDS: Record<Kind, { label: string; hint: string }> = {
   ntfy: { label: "ntfy", hint: "The topic's address, such as https://ntfy.sh/your-topic." },
   discord: { label: "Discord", hint: "A channel's webhook address, from its Integrations settings." },
+  telegram: { label: "Telegram", hint: "" },
   json: { label: "JSON", hint: "Any address that takes a POST of event, title and message." },
 };
+
+/** Telegram is a bot token and a chat, which the server keeps as one sendMessage address. */
+function telegramAddress(token: string, chat: string): string {
+  return `https://api.telegram.org/bot${token.trim()}/sendMessage?chat_id=${encodeURIComponent(chat.trim())}`;
+}
 
 /** Where a person's alerts go. The saved address is never shown again, only its host. */
 export function AlertsSection() {
@@ -25,16 +31,20 @@ export function AlertsSection() {
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<Kind>("ntfy");
   const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [chat, setChat] = useState("");
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     test.reset();
     save.mutate(
-      { kind, url },
+      { kind, url: kind === "telegram" ? telegramAddress(token, chat) : url },
       {
         onSuccess: () => {
           setEditing(false);
           setUrl("");
+          setToken("");
+          setChat("");
         },
       },
     );
@@ -87,16 +97,41 @@ export function AlertsSection() {
               ))}
             </div>
           </fieldset>
-          <Field
-            id="alert-url"
-            label="Address"
-            hint={KINDS[kind].hint}
-            type="url"
-            required
-            autoComplete="off"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-          />
+          {kind === "telegram" ? (
+            <>
+              <Field
+                id="alert-telegram-token"
+                label="Bot token"
+                hint="From @BotFather when you make the bot. Send the bot a message first, or it can't write to you."
+                required
+                autoComplete="off"
+                spellCheck={false}
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+              />
+              <Field
+                id="alert-telegram-chat"
+                label="Chat ID"
+                hint="Your own ID, a group's (starting with -) or a channel's @name."
+                required
+                autoComplete="off"
+                spellCheck={false}
+                value={chat}
+                onChange={(event) => setChat(event.target.value)}
+              />
+            </>
+          ) : (
+            <Field
+              id="alert-url"
+              label="Address"
+              hint={KINDS[kind].hint}
+              type="url"
+              required
+              autoComplete="off"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          )}
           <FormError message={save.error?.message} />
           <div className="flex gap-2">
             <Button type="submit" variant="outline" disabled={save.isPending}>

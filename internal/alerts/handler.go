@@ -95,7 +95,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidKind), errors.Is(err, ErrInvalidAddress):
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidAlert,
-			"Choose ntfy, Discord or JSON, and an https:// address.")
+			"Choose ntfy, Discord, Telegram or JSON, and an https:// address. Telegram needs a bot token and a chat ID.")
 	case errors.Is(err, ErrBlockedAddress):
 		httpx.WriteError(w, r, http.StatusBadRequest, codeAddressBlocked,
 			"That address is on this server's own network. The admin can allow it with DEXTRO_ALERT_ALLOWED_HOSTS.")

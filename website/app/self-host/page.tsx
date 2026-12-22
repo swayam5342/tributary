@@ -201,7 +201,7 @@ export default function SelfHost() {
     <section>
       <h2 id="alerts">Alerts</h2>
       <p>
-        Each person can have alerts sent to ntfy, Discord or any address that takes JSON, from <strong>Account</strong>. They say when an
+        Each person can have alerts sent to ntfy, Discord, a Telegram bot or any address that takes JSON, from <strong>Account</strong>. They say when an
         account can't be reached or is nearly full, when files go missing, change or are damaged, and when an API key is about to expire.
       </p>
       <p>

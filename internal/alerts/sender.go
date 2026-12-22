@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -21,9 +22,26 @@ import (
 const (
 	maxURLLength = 2048
 	sendTimeout  = 15 * time.Second
-	// Discord refuses a message longer than this.
-	discordLimit = 2000
+	// Discord and Telegram refuse a message longer than these.
+	discordLimit  = 2000
+	telegramLimit = 4096
 )
+
+// A Telegram address is a bot's sendMessage with the chat in the query. The token is
+// in the path, so the address is as secret as any other.
+var (
+	telegramPath   = regexp.MustCompile(`^/bot[0-9]+:[A-Za-z0-9_-]+/sendMessage$`)
+	telegramChatID = regexp.MustCompile(`^(-?[0-9]+|@[A-Za-z][A-Za-z0-9_]{4,})$`)
+)
+
+// telegramChat returns the chat a Telegram address sends to, or ErrInvalidAddress.
+func telegramChat(u *url.URL) (string, error) {
+	chat := u.Query().Get("chat_id")
+	if !telegramPath.MatchString(u.Path) || !telegramChatID.MatchString(chat) {
+		return "", ErrInvalidAddress
+	}
+	return chat, nil
+}
 
 // Errors the handler turns into stable codes.
 var (
@@ -177,7 +195,15 @@ func (s *Sender) Send(ctx context.Context, kind Kind, raw string, m Message) err
 	if err != nil {
 		return err
 	}
-	body, contentType, err := encode(kind, m)
+	var chat string
+	if kind == KindTelegram {
+		if chat, err = telegramChat(u); err != nil {
+			return err
+		}
+		// The chat goes in the body, so the query isn't sent twice.
+		u.RawQuery = ""
+	}
+	body, contentType, err := encode(kind, m, chat)
 	if err != nil {
 		return err
 	}
@@ -228,7 +254,8 @@ func plainError(err error) error {
 	return &SendError{reason: "the service couldn't be reached"}
 }
 
-func encode(kind Kind, m Message) ([]byte, string, error) {
+// encode writes m the way each service expects. chat is only for Telegram.
+func encode(kind Kind, m Message, chat string) ([]byte, string, error) {
 	switch kind {
 	case KindNtfy:
 		return []byte(m.Text), "text/plain; charset=utf-8", nil
@@ -238,6 +265,14 @@ func encode(kind Kind, m Message) ([]byte, string, error) {
 			content = string(runes[:discordLimit-1]) + "…"
 		}
 		body, err := json.Marshal(map[string]string{"content": content})
+		return body, "application/json", err
+	case KindTelegram:
+		// Plain text, with no parse mode, so a file name can't be read as markup.
+		text := oneLine(m.Title) + "\n\n" + m.Text
+		if runes := []rune(text); len(runes) > telegramLimit {
+			text = string(runes[:telegramLimit-1]) + "…"
+		}
+		body, err := json.Marshal(map[string]string{"chat_id": chat, "text": text})
 		return body, "application/json", err
 	case KindJSON:
 		body, err := json.Marshal(map[string]string{"event": m.Event, "title": m.Title, "message": m.Text})

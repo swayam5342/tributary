@@ -156,6 +156,12 @@ func testSetAndGet(t *testing.T, f *fixture) {
 	if _, err := f.service.Set(f.ctx, user, "email", srv.URL, ""); !errors.Is(err, ErrInvalidKind) {
 		t.Errorf("Set with a bad kind = %v", err)
 	}
+	if _, err := f.service.Set(f.ctx, user, KindTelegram, srv.URL+"/bot1:x/sendMessage", ""); !errors.Is(err, ErrInvalidAddress) {
+		t.Errorf("Set for Telegram with no chat = %v", err)
+	}
+	if got, err := f.service.Set(f.ctx, user, KindTelegram, srv.URL+"/bot1:x/sendMessage?chat_id=42", ""); err != nil || got.Host != host {
+		t.Errorf("Set for Telegram = %+v %v", got, err)
+	}
 }
 
 func testAlertsAreScoped(t *testing.T, f *fixture) {

@@ -22,9 +22,10 @@ type Kind string
 
 // The services alerts can go to.
 const (
-	KindNtfy    Kind = "ntfy"
-	KindDiscord Kind = "discord"
-	KindJSON    Kind = "json"
+	KindNtfy     Kind = "ntfy"
+	KindDiscord  Kind = "discord"
+	KindTelegram Kind = "telegram"
+	KindJSON     Kind = "json"
 )
 
 const (
@@ -83,12 +84,17 @@ func (s *Service) Get(ctx context.Context, userID uuid.UUID) (Settings, error) {
 
 // Set sends a person's alerts to a new address.
 func (s *Service) Set(ctx context.Context, userID uuid.UUID, kind Kind, raw, ip string) (Settings, error) {
-	if kind != KindNtfy && kind != KindDiscord && kind != KindJSON {
+	if kind != KindNtfy && kind != KindDiscord && kind != KindTelegram && kind != KindJSON {
 		return Settings{}, ErrInvalidKind
 	}
 	u, err := s.sender.Check(raw)
 	if err != nil {
 		return Settings{}, err
+	}
+	if kind == KindTelegram {
+		if _, err := telegramChat(u); err != nil {
+			return Settings{}, err
+		}
 	}
 	t := target{
 		userID: userID,
