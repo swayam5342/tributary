@@ -17,8 +17,9 @@ const FEATURES = [
   { name: "Share one file", text: "Make a public Google link for a single file, choose whether people can edit, and set when it ends. It's off until the admin turns it on.", image: "/media/link.webp", alt: "The Google link dialog with a choice of role and expiry" },
   { name: "Move between accounts", text: "Rebalance your accounts, or empty one before unlinking it. Each copy is checked before the old one goes.", image: "/media/storage.webp", alt: "Three accounts on the Storage page with files moving between them" },
   { name: "Sign in with two factors", text: "Add an authenticator app to your account, with recovery codes in case you lose your phone.", image: "/media/two-factor.webp", alt: "The dialog for turning on two-factor sign-in, with a QR code to scan" },
-  { name: "Use it on your phone", text: "The whole app works on a small screen, in light or dark.", image: "/media/phone.webp", alt: "The file browser on a phone" },
-  { name: "Script it with a key", text: "Upload, read and organize files from your own code with a scoped API key.", image: "/media/files-dark.webp", alt: "The Tributary file browser", link: "/api-guide" },
+  { name: "Use it on your phone", text: "The whole app works on a small screen, in light or dark. Add it to the home screen and it opens like an app, even without a connection, and on Android you can share files to it from other apps.", image: "/media/phone.webp", alt: "The file browser on a phone" },
+  { name: "Hear about problems", text: "Get an alert when an account can't be reached or is nearly full, when files go missing or change, or when an API key is about to expire. Send it to ntfy, Discord, Telegram or any address that takes JSON, or as a notification on your phone or computer.", image: "/media/storage.webp", alt: "Three accounts on the Storage page with how full each one is" },
+  { name: "Script it with a key", text: "Upload, read and organize files from your own code with a scoped API key. Limit a key to one folder, and choose when it stops working.", image: "/media/files-dark.webp", alt: "The Tributary file browser", link: "/api-guide" },
 ];
 
 /** What Tributary does, set out like the app's own menu. */

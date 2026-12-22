@@ -1,0 +1,64 @@
+name: Release images
+
+# Builds both images for amd64 and arm64 and pushes them to GitHub's container registry.
+# A v* tag starts it. Run it by hand with a tag that already exists to publish that release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing release tag, such as v0.2.1
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # The tag and VERSION have to agree, or the images would say they're a different release.
+      - name: Read the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="$(cat VERSION)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "The tag $TAG doesn't match VERSION ($version)." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          tags: ghcr.io/swayam5342/tributary-api:${{ steps.version.outputs.version }}
+          push: true
+
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          tags: ghcr.io/swayam5342/tributary-web:${{ steps.version.outputs.version }}
+          push: true
