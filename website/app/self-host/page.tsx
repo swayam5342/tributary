@@ -145,6 +145,10 @@ export default function SelfHost() {
         The compose file already trusts a proxy on the same machine, so the rate limits and the audit log see your visitors' real addresses.
         If your proxy runs somewhere else, add <code>TRUSTED_PROXIES</code> to <code>.env</code> with its address or range.
       </p>
+      <p>
+        Over HTTPS, a phone can install Tributary from the browser's menu. It then opens like an app, even without a connection, and on
+        Android it shows up when you share files from another app.
+      </p>
     </section>
 
     <section>
