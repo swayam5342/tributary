@@ -22,6 +22,22 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (Setting, error) {
 	return i, err
 }
 
+const insertSettingIfAbsent = `-- name: InsertSettingIfAbsent :exec
+INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING
+`
+
+type InsertSettingIfAbsentParams struct {
+	Key   string
+	Value []byte
+}
+
+// For a value made once, such as a key: when two servers start together, both read
+// the one that was stored first.
+func (q *Queries) InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error {
+	_, err := q.db.Exec(ctx, insertSettingIfAbsent, arg.Key, arg.Value)
+	return err
+}
+
 const upsertSetting = `-- name: UpsertSetting :exec
 INSERT INTO settings (key, value)
 VALUES ($1, $2)

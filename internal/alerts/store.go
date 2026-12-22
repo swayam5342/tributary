@@ -88,19 +88,6 @@ func (s *Store) DeleteTargetForUser(ctx context.Context, userID uuid.UUID) (bool
 	return rows > 0, nil
 }
 
-// AllTargets returns everyone's alert settings. Only the alerts job calls it.
-func (s *Store) AllTargets(ctx context.Context) ([]target, error) {
-	rows, err := s.queries.ListAlertTargets(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list alert targets: %w", err)
-	}
-	targets := make([]target, 0, len(rows))
-	for _, row := range rows {
-		targets = append(targets, toTarget(row))
-	}
-	return targets, nil
-}
-
 // ClearResolved forgets announcements whose condition has cleared.
 func (s *Store) ClearResolved(ctx context.Context) error {
 	if err := s.queries.ClearReachableAlerts(ctx); err != nil {
@@ -232,4 +219,114 @@ func toTarget(row dbgen.AlertTarget) target {
 		host:   row.Host,
 		sealed: secrets.Sealed{KeyID: row.UrlKeyID, Ciphertext: row.UrlCiphertext},
 	}
+}
+
+// Device is a browser or phone that shows alerts as notifications, as its owner sees it.
+type Device struct {
+	ID        uuid.UUID
+	Host      string
+	UserAgent string
+	CreatedAt time.Time
+}
+
+// sealedDevice is a device with its subscription still sealed.
+type sealedDevice struct {
+	id     uuid.UUID
+	hash   []byte
+	sealed secrets.Sealed
+}
+
+// SavePushDevice records a device, or takes over the row of the same browser.
+func (s *Store) SavePushDevice(ctx context.Context, userID uuid.UUID, hash []byte, host, userAgent string, sealed secrets.Sealed) (Device, error) {
+	row, err := s.queries.UpsertPushDevice(ctx, dbgen.UpsertPushDeviceParams{
+		UserID:           userID,
+		EndpointHash:     hash,
+		Host:             host,
+		UserAgent:        userAgent,
+		SealedKeyID:      sealed.KeyID,
+		SealedCiphertext: sealed.Ciphertext,
+	})
+	if err != nil {
+		return Device{}, fmt.Errorf("save push device: %w", err)
+	}
+	return Device{ID: row.ID, Host: host, UserAgent: userAgent, CreatedAt: row.CreatedAt}, nil
+}
+
+// CountOtherPushDevices counts a person's devices other than the browser with this hash.
+func (s *Store) CountOtherPushDevices(ctx context.Context, userID uuid.UUID, hash []byte) (int64, error) {
+	n, err := s.queries.CountOtherPushDevicesForUser(ctx, dbgen.CountOtherPushDevicesForUserParams{UserID: userID, EndpointHash: hash})
+	if err != nil {
+		return 0, fmt.Errorf("count push devices: %w", err)
+	}
+	return n, nil
+}
+
+// PushDevicesForUser lists a person's devices, oldest first.
+func (s *Store) PushDevicesForUser(ctx context.Context, userID uuid.UUID) ([]Device, error) {
+	rows, err := s.queries.ListPushDevicesForUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list push devices: %w", err)
+	}
+	devices := make([]Device, 0, len(rows))
+	for _, row := range rows {
+		devices = append(devices, Device{ID: row.ID, Host: row.Host, UserAgent: row.UserAgent, CreatedAt: row.CreatedAt})
+	}
+	return devices, nil
+}
+
+func (s *Store) sealedDevicesForUser(ctx context.Context, userID uuid.UUID) ([]sealedDevice, error) {
+	rows, err := s.queries.ListPushDeviceSecretsForUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list push device secrets: %w", err)
+	}
+	devices := make([]sealedDevice, 0, len(rows))
+	for _, row := range rows {
+		devices = append(devices, sealedDevice{id: row.ID, hash: row.EndpointHash, sealed: secrets.Sealed{KeyID: row.SealedKeyID, Ciphertext: row.SealedCiphertext}})
+	}
+	return devices, nil
+}
+
+// DeletePushDeviceForUser removes one of a person's devices. It reports whether there was one.
+func (s *Store) DeletePushDeviceForUser(ctx context.Context, userID, id uuid.UUID) (bool, error) {
+	n, err := s.queries.DeletePushDeviceForUser(ctx, dbgen.DeletePushDeviceForUserParams{UserID: userID, ID: id})
+	if err != nil {
+		return false, fmt.Errorf("delete push device: %w", err)
+	}
+	return n > 0, nil
+}
+
+// AlertUsers lists everyone with an alert address or a device. Only the alerts job calls it.
+func (s *Store) AlertUsers(ctx context.Context) ([]uuid.UUID, error) {
+	ids, err := s.queries.ListAlertUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list alert users: %w", err)
+	}
+	return ids, nil
+}
+
+// setting returns a stored value, or pgx.ErrNoRows.
+func (s *Store) setting(ctx context.Context, key string) ([]byte, error) {
+	row, err := s.queries.GetSetting(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return row.Value, nil
+}
+
+func (s *Store) insertSettingIfAbsent(ctx context.Context, key string, value []byte) error {
+	return s.queries.InsertSettingIfAbsent(ctx, dbgen.InsertSettingIfAbsentParams{Key: key, Value: value})
+}
+
+// replacePushKey saves a new push key and forgets every device, because their
+// subscriptions were made with the old key and push services refuse them now.
+func (s *Store) replacePushKey(ctx context.Context, key string, value []byte) (int64, error) {
+	var dropped int64
+	err := s.InTx(ctx, func(tx *Store) error {
+		var err error
+		if dropped, err = tx.queries.DeleteAllPushDevices(ctx); err != nil {
+			return err
+		}
+		return tx.queries.UpsertSetting(ctx, dbgen.UpsertSettingParams{Key: key, Value: value})
+	})
+	return dropped, err
 }

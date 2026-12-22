@@ -8,7 +8,9 @@ It runs with Docker as a Go API server, a Node web server and PostgreSQL. Google
 - A file or folder can keep a second copy in another account, which is read if the first account fails.
 - Folders can be encrypted (AES-256-GCM) before their files reach Google.
 - Files can have public Google links, if the admin turns links on. Links can expire and are listed on one page.
-- Two-factor sign-in, API keys, an audit log, trash, duplicates and search.
+- Two-factor sign-in, API keys (which can be limited to one folder and can expire), an audit log, trash, duplicates and search.
+- Alerts when an account breaks or fills up, files go missing or change, or a key is about to expire: to ntfy, Discord, Telegram, any JSON address, or as notifications on a phone or computer.
+- It installs on a phone as an app, opens offline, and on Android takes files shared from other apps.
 - If the database is lost, a sync rebuilds it from what's in the linked accounts.
 
 ## Docs
@@ -23,7 +25,7 @@ It runs with Docker as a Go API server, a Node web server and PostgreSQL. Google
 - [GitHub repository](https://github.com/swayam5342/tributary)
 - [docker-compose.yml](https://raw.githubusercontent.com/swayam5342/tributary/main/website/public/docker-compose.yml): what self-hosters run
 - [Changelog](https://raw.githubusercontent.com/swayam5342/tributary/main/CHANGELOG.md)
-- [Docker images](https://hub.docker.com/r/swayam5342/tributary-api): `swayam5342/tributary-api` and `swayam5342/tributary-web`, for amd64 and arm64
+- [Container images](https://github.com/swayam5342/tributary/pkgs/container/tributary-api): `ghcr.io/swayam5342/tributary-api` and `ghcr.io/swayam5342/tributary-web`, for amd64 and arm64
 
 ## Optional
 

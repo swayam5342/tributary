@@ -55,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-4 bottom-[74px] z-[60] flex justify-center md:bottom-5"
+        className="pointer-events-none fixed inset-x-4 bottom-[calc(74px_+_env(safe-area-inset-bottom))] z-[60] flex justify-center md:bottom-5"
       >
         {toast && (
           <div

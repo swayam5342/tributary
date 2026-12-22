@@ -4,6 +4,7 @@ import { authedRoute } from "@/features/auth/routes";
 
 import { DuplicatesPage } from "./components/duplicates-page";
 import { FilesPage } from "./components/files-page";
+import { IncomingPage } from "./components/incoming-page";
 import { LinksPage } from "./components/links-page";
 import { TrashPage } from "./components/trash-page";
 
@@ -17,6 +18,17 @@ export const filesRoute = createRoute({
   component: function FilesRoute() {
     const { folder, q } = filesRoute.useSearch();
     return <FilesPage folderId={folder} query={q} />;
+  },
+});
+
+/** Where the installed app's share target lands. public/sw.js and web/server/app.mjs send it here. */
+export const incomingRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/share",
+  validateSearch: (search): { lost?: true } => (search.lost === 1 || search.lost === "1" ? { lost: true } : {}),
+  component: function IncomingRoute() {
+    const { lost } = incomingRoute.useSearch();
+    return <IncomingPage lost={lost === true} />;
   },
 });
 

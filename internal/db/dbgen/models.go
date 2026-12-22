@@ -157,6 +157,17 @@ type PendingRemoval struct {
 	CreatedAt    time.Time
 }
 
+type PushDevice struct {
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	EndpointHash     []byte
+	Host             string
+	UserAgent        string
+	SealedKeyID      string
+	SealedCiphertext []byte
+	CreatedAt        time.Time
+}
+
 type RecoveryCode struct {
 	UserID   uuid.UUID
 	CodeHash []byte

@@ -391,11 +391,59 @@ paths:
   /api/v1/alerts/test:
     post:
       operationId: testAlerts
-      summary: Send a test alert to the saved address
+      summary: Send a test alert to the saved address and every device
       tags: [alerts]
       responses:
         "204":
-          description: The service accepted the alert.
+          description: Every service accepted the alert.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/push:
+    get:
+      operationId: getPushDevices
+      summary: The devices that show the signed-in user's alerts as notifications
+      tags: [alerts]
+      responses:
+        "200":
+          description: The server's push key and the devices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushDevices"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: addPushDevice
+      summary: Show alerts as notifications on this browser
+      description: >
+        Takes the subscription the browser's PushManager gave. The same browser signing up
+        again replaces its earlier device.
+      tags: [alerts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscription"
+      responses:
+        "201":
+          description: The device.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushDevice"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/alerts/push/{id}:
+    delete:
+      operationId: removePushDevice
+      summary: Stop showing alerts on a device
+      tags: [alerts]
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: The device gets no more alerts.
         default:
           $ref: "#/components/responses/Error"
   /api/v1/files:
@@ -2208,6 +2256,46 @@ components:
         host:
           type: string
           description: The host alerts go to. The rest of the address is a secret and stays on the server.
+    PushDevices:
+      type: object
+      required: [public_key, devices]
+      properties:
+        public_key:
+          type: string
+          description: The server's VAPID key, base64url, for PushManager's applicationServerKey.
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PushDevice"
+    PushDevice:
+      type: object
+      required: [id, host, user_agent, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        host:
+          type: string
+          description: The push service the device uses. The rest of its address stays on the server.
+        user_agent:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    PushSubscription:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+            auth:
+              type: string
     AlertInput:
       type: object
       required: [kind, url]

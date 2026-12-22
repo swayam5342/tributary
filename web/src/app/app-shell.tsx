@@ -25,6 +25,7 @@ import {
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Mark } from "@/components/mark";
+import { useOnline } from "@/lib/online";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -359,7 +360,7 @@ function MobileTabs() {
     </Link>
   );
   return (
-    <nav aria-label="Main" className="grid grid-cols-5 border-t bg-background md:hidden">
+    <nav aria-label="Main" className="grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
       {tab("/", Folder, "Files")}
       {tab("/trash", Trash2, "Trash")}
       {tab("/links", Link2, "Links")}
@@ -379,10 +380,11 @@ function Frame() {
   const chosen = connections?.find((c) => c.id === target);
   const hint = `Goes to ${chosen ? chosen.summary : routingText(routing?.mode)}`;
   const canDrop = usableConnections(connections).length > 0;
+  const online = useOnline();
   useFollowTransfers();
 
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[56px_minmax(0,1fr)_58px] md:grid-cols-[224px_minmax(0,1fr)] md:grid-rows-[64px_minmax(0,1fr)]">
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[56px_minmax(0,1fr)_calc(58px_+_env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] md:grid-cols-[224px_minmax(0,1fr)] md:grid-rows-[64px_minmax(0,1fr)]">
       <Link to="/" search={{}} className="hidden items-center gap-2.5 border-r border-b px-5 text-[17px] font-semibold tracking-tight md:flex">
         <Mark className="size-[1.25em]" />
         Tributary
@@ -395,6 +397,11 @@ function Frame() {
       </header>
       <Sidebar />
       <main id="main" className="relative min-w-0 overflow-y-auto px-4 pt-4 pb-24 md:px-7 md:pt-[22px]">
+        {!online && (
+          <p role="status" className="mb-4 rounded-[14px] bg-card px-3.5 py-2 text-sm">
+            You're offline, so files can't open or upload until you're back.
+          </p>
+        )}
         <AccountAlert />
         <div key={pathname} className="page-in">
           <Outlet />

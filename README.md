@@ -11,7 +11,7 @@
 [![Go](https://img.shields.io/badge/Go-1.27-4cb3f0?style=flat-square&logo=go&logoColor=white&labelColor=0d3a55)](go.mod)
 [![Docker](https://img.shields.io/badge/run%20with-Docker%20Compose-4cb3f0?style=flat-square&logo=docker&logoColor=white&labelColor=0d3a55)](#getting-started)
 [![Postgres](https://img.shields.io/badge/storage-PostgreSQL-4cb3f0?style=flat-square&logo=postgresql&logoColor=white&labelColor=0d3a55)](#how-it-works)
-[![Docker Hub](https://img.shields.io/docker/v/swayam5342/tributary-api?style=flat-square&logo=docker&logoColor=white&labelColor=0d3a55&color=4cb3f0&label=tributary-api)](https://hub.docker.com/r/swayam5342/tributary-api)
+[![Images](https://img.shields.io/badge/images-ghcr.io-4cb3f0?style=flat-square&logo=github&logoColor=white&labelColor=0d3a55)](https://github.com/swayam5342/tributary/pkgs/container/tributary-api)
 [![License](https://img.shields.io/badge/licence-MIT-4cb3f0?style=flat-square&logo=opensourceinitiative&logoColor=white&labelColor=0d3a55)](LICENSE)
 
 [**Website**](https://tributary.swayam.li) &nbsp;&middot;&nbsp; [Try the demo](https://tributary.swayam.li/demo) &nbsp;&middot;&nbsp; [Self-hosting guide](https://tributary.swayam.li/self-host) &nbsp;&middot;&nbsp; [API guide](https://tributary.swayam.li/api-guide) &nbsp;&middot;&nbsp; [Changelog](CHANGELOG.md)
@@ -64,8 +64,10 @@
 | **Google links** | Share one file with a public link (view, comment or edit) with an optional expiry. Off until the admin turns them on. |
 | **Add from Drive** | Bring in files you already have in Drive, using Google's picker. |
 | **Accounts for other people** | One admin creates users, each with their own files and linked accounts. |
-| **API keys** | Scripts can upload and read files with a scoped key, including resumable uploads for large files. |
+| **API keys** | Scripts can upload and read files with a scoped key, including resumable uploads for large files. A key can be limited to one folder and can expire. |
 | **Warnings when it matters** | A banner says when an account can't be reached or is nearly full, and Reconnect repairs it. |
+| **Alerts** | Hear when an account breaks or fills up, files go missing or change, or a key is about to expire: through ntfy, Discord, Telegram, any address that takes JSON, or notifications on your phone or computer. |
+| **Install on your phone** | Add it to the home screen as an app. It opens without a connection, and on Android, files shared from other apps can go straight into a folder. |
 | **Daily database backups** | The Compose files copy the database into a `backups` folder and keep a week. |
 | **Storage at a glance** | How much photos, videos and documents take up across the pool. |
 | **Themes** | Light and dark; follows your device, or choose one. |
@@ -175,6 +177,7 @@ Docker Compose reads these from `.env`:
 | `PUBLIC_URL` | No | The address browsers use. Defaults to `http://127.0.0.1:3000`. Requests that change data are refused from anywhere else. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | To link accounts | Set both or neither. Without them, Google sign-in and Drive are off. |
 | `GOOGLE_PICKER_API_KEY` | No | Turns on Add from Drive. |
+| `ALERT_ALLOWED_HOSTS` | No | Host names, addresses or ranges on your own network that alerts may be sent to, such as your own ntfy. Everything else local is refused. |
 
 To rotate the encryption key, add a new key after a comma and point `ENCRYPTION_KEY_ID` at it. Keep the old key listed, because existing values still need it. The admin can change the upload limit and turn Google links on or off in **Server settings**.
 
@@ -272,6 +275,7 @@ Components should use token names only, never a colour value. Keep text at a con
 | **Two-factor sign-in** | Optional codes from an authenticator app, for password and Google sign-in alike, with one-time recovery codes. The secret is encrypted like Google tokens, and guesses are limited per account. |
 | **Uploaded content** | Served with a sandbox policy. Only images, video and PDFs display in the browser; everything else downloads. |
 | **Data access** | Every query that loads user data is scoped to that user. |
+| **Alerts** | Alert addresses and notification endpoints are checked after DNS resolution when the server connects, so they can't reach your own network unless you allow it. Notifications only go to known push services, encrypted for the device. |
 
 > [!IMPORTANT]
 > To report a security problem, please see [SECURITY.md](SECURITY.md).
@@ -280,7 +284,7 @@ Components should use token names only, never a colour value. Keep text at a con
 
 ## Docker Images
 
-Ready-built images are on Docker Hub as [`swayam5342/tributary-api`](https://hub.docker.com/r/swayam5342/tributary-api) and [`swayam5342/tributary-web`](https://hub.docker.com/r/swayam5342/tributary-web), for amd64 and arm64. [`website/public/docker-compose.yml`](website/public/docker-compose.yml) runs them without building anything, and the [self-hosting guide](https://tributary.swayam.li/self-host) walks through it.
+Ready-built images are on GitHub's container registry as [`ghcr.io/swayam5342/tributary-api`](https://github.com/swayam5342/tributary/pkgs/container/tributary-api) and [`ghcr.io/swayam5342/tributary-web`](https://github.com/swayam5342/tributary/pkgs/container/tributary-web), for amd64 and arm64. A workflow builds them when a release is tagged. Releases up to 0.2.1 are also on Docker Hub, which gets no new ones. [`website/public/docker-compose.yml`](website/public/docker-compose.yml) runs them without building anything, and the [self-hosting guide](https://tributary.swayam.li/self-host) walks through it.
 
 <br>
 

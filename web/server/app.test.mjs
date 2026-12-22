@@ -42,6 +42,8 @@ describe("web server", () => {
     await mkdir(path.join(root, "assets"), { recursive: true });
     await writeFile(path.join(root, "index.html"), "<title>app</title>");
     await writeFile(path.join(root, "favicon.svg"), "<svg/>");
+    await writeFile(path.join(root, "sw.js"), "// worker");
+    await writeFile(path.join(root, "manifest.webmanifest"), "{}");
     await writeFile(path.join(root, "drive-picker.html"), "<title>picker</title>");
     await writeFile(path.join(root, ".hidden"), "hidden");
     await writeFile(path.join(root, "assets", "app-1.js"), "console.log(1)");
@@ -99,6 +101,20 @@ describe("web server", () => {
     const res = await fetch(`${base}/favicon.svg`);
     assert.equal(await res.text(), "<svg/>");
     assert.equal(res.headers.get("cache-control"), null);
+  });
+
+  it("serves the service worker uncached and the manifest as one", async () => {
+    const worker = await fetch(`${base}/sw.js`);
+    assert.equal(worker.headers.get("cache-control"), "no-cache");
+    assert.match(worker.headers.get("content-type"), /text\/javascript/);
+    const manifest = await fetch(`${base}/manifest.webmanifest`);
+    assert.equal(manifest.headers.get("content-type"), "application/manifest+json");
+  });
+
+  it("sends a share that missed the service worker back to the app, without reading it", async () => {
+    const res = await fetch(`${base}/share`, { method: "POST", body: "x".repeat(1 << 16), redirect: "manual" });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get("location"), "/share?lost=1");
   });
 
   it("returns a real 404 for a missing asset", async () => {
