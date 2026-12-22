@@ -21,7 +21,7 @@ import (
 	"github.com/swayam5342/tributary/internal/httpx/apigen"
 )
 
-var bothScopes = []string{httpx.ScopeFilesRead, httpx.ScopeFilesWrite}
+var allScopes = []string{httpx.ScopeFilesRead, httpx.ScopeFilesWrite, httpx.ScopeFilesEncryption}
 
 // TestAPIKeys shares one Postgres between its subtests, emptying it each time.
 func TestAPIKeys(t *testing.T) {
@@ -97,7 +97,7 @@ func testKeyWorks(t *testing.T, f *fixture) {
 
 func testKeysAreHashed(t *testing.T, f *fixture) {
 	user := f.register(t, "person@example.org").User
-	_, token := f.key(t, user.ID, bothScopes...)
+	_, token := f.key(t, user.ID, allScopes...)
 	sum := sha256.Sum256([]byte(token))
 	if got := f.count(t, `SELECT count(*) FROM api_keys WHERE token_hash = $1`, sum[:]); got != 1 {
 		t.Errorf("keys with the hashed token = %d, want 1", got)
@@ -109,12 +109,12 @@ func testKeysAreHashed(t *testing.T, f *fixture) {
 
 func testListHidesSecret(t *testing.T, f *fixture) {
 	user := f.register(t, "person@example.org").User
-	f.key(t, user.ID, bothScopes...)
+	f.key(t, user.ID, allScopes...)
 	keys, err := f.service.ListAPIKeys(f.ctx, user.ID)
 	if err != nil {
 		t.Fatalf("ListAPIKeys: %v", err)
 	}
-	if len(keys) != 1 || keys[0].Name != "Backup script" || len(keys[0].Scopes) != 2 {
+	if len(keys) != 1 || keys[0].Name != "Backup script" || len(keys[0].Scopes) != len(allScopes) {
 		t.Errorf("keys = %+v", keys)
 	}
 }
@@ -122,7 +122,7 @@ func testListHidesSecret(t *testing.T, f *fixture) {
 func testKeyListIsScoped(t *testing.T, f *fixture) {
 	mine := f.register(t, "mine@example.org").User
 	theirs := f.register(t, "theirs@example.org").User
-	f.key(t, theirs.ID, bothScopes...)
+	f.key(t, theirs.ID, allScopes...)
 	keys, err := f.service.ListAPIKeys(f.ctx, mine.ID)
 	if err != nil {
 		t.Fatalf("ListAPIKeys: %v", err)
@@ -135,7 +135,7 @@ func testKeyListIsScoped(t *testing.T, f *fixture) {
 func testRevokeIsScoped(t *testing.T, f *fixture) {
 	mine := f.register(t, "mine@example.org").User
 	theirs := f.register(t, "theirs@example.org").User
-	created, token := f.key(t, theirs.ID, bothScopes...)
+	created, token := f.key(t, theirs.ID, allScopes...)
 	if err := f.service.RevokeAPIKey(f.ctx, mine.ID, created.ID, client); !errors.Is(err, ErrAPIKeyNotFound) {
 		t.Fatalf("error = %v, want ErrAPIKeyNotFound", err)
 	}
@@ -146,7 +146,7 @@ func testRevokeIsScoped(t *testing.T, f *fixture) {
 
 func testRevokedKeyStops(t *testing.T, f *fixture) {
 	user := f.register(t, "person@example.org").User
-	created, token := f.key(t, user.ID, bothScopes...)
+	created, token := f.key(t, user.ID, allScopes...)
 	if err := f.service.RevokeAPIKey(f.ctx, user.ID, created.ID, client); err != nil {
 		t.Fatalf("RevokeAPIKey: %v", err)
 	}
@@ -157,7 +157,7 @@ func testRevokedKeyStops(t *testing.T, f *fixture) {
 
 func testAdminKeyIsNotAdmin(t *testing.T, f *fixture) {
 	admin := f.register(t, "admin@example.org").User
-	_, token := f.key(t, admin.ID, bothScopes...)
+	_, token := f.key(t, admin.ID, allScopes...)
 	principal, err := f.service.ResolveAPIKey(f.ctx, token)
 	if err != nil {
 		t.Fatalf("ResolveAPIKey: %v", err)
@@ -174,9 +174,9 @@ func testKeyValidation(t *testing.T, f *fixture) {
 		key    string
 		scopes []string
 	}{
-		{"no name", "  ", bothScopes},
-		{"a name too long", strings.Repeat("x", 101), bothScopes},
-		{"a control character", "a\nb", bothScopes},
+		{"no name", "  ", allScopes},
+		{"a name too long", strings.Repeat("x", 101), allScopes},
+		{"a control character", "a\nb", allScopes},
 		{"no scopes", "Script", nil},
 		{"an unknown scope", "Script", []string{"admin"}},
 		{"one bad scope among good ones", "Script", []string{httpx.ScopeFilesRead, "files:delete"}},
@@ -192,7 +192,7 @@ func testKeyValidation(t *testing.T, f *fixture) {
 
 func testKeyLastUsed(t *testing.T, f *fixture) {
 	user := f.register(t, "person@example.org").User
-	created, token := f.key(t, user.ID, bothScopes...)
+	created, token := f.key(t, user.ID, allScopes...)
 	if created.LastUsedAt != nil {
 		t.Fatalf("LastUsedAt = %v before first use", created.LastUsedAt)
 	}
@@ -210,7 +210,7 @@ func testKeyLastUsed(t *testing.T, f *fixture) {
 
 func testKeyAudit(t *testing.T, f *fixture) {
 	user := f.register(t, "person@example.org").User
-	created, token := f.key(t, user.ID, bothScopes...)
+	created, token := f.key(t, user.ID, allScopes...)
 	if err := f.service.RevokeAPIKey(f.ctx, user.ID, created.ID, client); err != nil {
 		t.Fatalf("RevokeAPIKey: %v", err)
 	}

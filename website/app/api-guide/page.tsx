@@ -61,13 +61,14 @@ const WRITE = [
   ["Move a folder", "POST /api/v1/folders/{id}/move"],
   ["Trash a folder", "POST /api/v1/folders/{id}/trash"],
   ["Restore a folder", "POST /api/v1/folders/{id}/restore"],
-  ["Encrypt new files in a folder, or stop", "PUT /api/v1/folders/{id}/encryption"],
   ["List unfinished uploads", "GET /api/v1/uploads"],
   ["Start a resumable upload", "POST /api/v1/uploads"],
   ["See how far an upload got", "GET /api/v1/uploads/{id}"],
   ["Send a piece of an upload", "PUT /api/v1/uploads/{id}/chunk?offset=..."],
   ["Cancel an upload", "DELETE /api/v1/uploads/{id}"],
 ];
+
+const ENCRYPTION = [["Encrypt new files in a folder, or stop", "PUT /api/v1/folders/{id}/encryption"]];
 
 const ERRORS = [
   ["401", "unauthorized", "The key is missing, mistyped or revoked."],
@@ -104,7 +105,7 @@ export default function ApiGuide() {
       <ol className="steps">
         <li>Sign in to your Tributary and open <b>Account</b>.</li>
         <li>Under <b>API keys</b>, name the key after what will use it.</li>
-        <li>Choose its scopes: <code>files:read</code> to look, <code>files:write</code> to change things. Give it only what it needs.</li>
+        <li>Choose its scopes: <code>files:read</code> to look, <code>files:write</code> to change things, <code>files:encryption</code> to turn a folder's encryption on or off. Give it only what it needs.</li>
         <li>Press <b>Create key</b> and copy it. It starts with <code>dxt_</code>, and it's shown once.</li>
       </ol>
       <p>Keep the key and your server's address in environment variables. The examples here expect these two:</p>
@@ -232,7 +233,11 @@ export default function ApiGuide() {
             </tr>
           </thead>
           <tbody>
-            {[...READ.map((row) => [...row, "files:read"]), ...WRITE.map((row) => [...row, "files:write"])].map(([what, route, scope]) => (
+            {[
+              ...READ.map((row) => [...row, "files:read"]),
+              ...WRITE.map((row) => [...row, "files:write"]),
+              ...ENCRYPTION.map((row) => [...row, "files:encryption"]),
+            ].map(([what, route, scope]) => (
               <tr key={route}>
                 <td>{what}</td>
                 <td>

@@ -2092,7 +2092,7 @@ components:
           type: array
           items:
             type: string
-            enum: ["files:read", "files:write"]
+            enum: ["files:read", "files:write", "files:encryption"]
         created_at:
           type: string
           format: date-time
@@ -2110,7 +2110,7 @@ components:
           type: array
           items:
             type: string
-            enum: ["files:read", "files:write"]
+            enum: ["files:read", "files:write", "files:encryption"]
     APIKeyCreated:
       type: object
       required: [key, token]

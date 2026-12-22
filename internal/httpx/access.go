@@ -24,6 +24,9 @@ const adminPrefix = "/api/v1/admin/"
 const (
 	ScopeFilesRead  = "files:read"
 	ScopeFilesWrite = "files:write"
+	// ScopeFilesEncryption is apart from files:write, so a leaked write key can't
+	// turn encryption off and have later uploads reach Drive readable.
+	ScopeFilesEncryption = "files:encryption"
 )
 
 // publicRoutes are the only routes reachable without a session. Everything else
@@ -57,7 +60,7 @@ var keyRoutes = map[string]string{
 	"POST /api/v1/folders/{id}/move":      ScopeFilesWrite,
 	"POST /api/v1/folders/{id}/trash":     ScopeFilesWrite,
 	"POST /api/v1/folders/{id}/restore":   ScopeFilesWrite,
-	"PUT /api/v1/folders/{id}/encryption": ScopeFilesWrite,
+	"PUT /api/v1/folders/{id}/encryption": ScopeFilesEncryption,
 	"GET /api/v1/trash":                   ScopeFilesRead,
 	"GET /api/v1/search":                  ScopeFilesRead,
 	"GET /api/v1/uploads":                 ScopeFilesWrite,

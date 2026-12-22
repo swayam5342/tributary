@@ -402,13 +402,13 @@ export interface components {
       name: string;
       /** The start of the key, for telling keys apart. */
       prefix: string;
-      scopes: ("files:read" | "files:write")[];
+      scopes: ("files:read" | "files:write" | "files:encryption")[];
       created_at: string;
       last_used_at: string | null;
     };
     APIKeyInput: {
       name: string;
-      scopes: ("files:read" | "files:write")[];
+      scopes: ("files:read" | "files:write" | "files:encryption")[];
     };
     APIKeyCreated: {
       key: components["schemas"]["APIKey"];

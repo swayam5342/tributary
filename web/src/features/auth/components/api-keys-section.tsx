@@ -15,7 +15,10 @@ type Scope = APIKey["scopes"][number];
 const SCOPE_LABELS: Record<Scope, string> = {
   "files:read": "Read files",
   "files:write": "Upload and change files",
+  "files:encryption": "Turn folder encryption on or off",
 };
+
+const listFormat = new Intl.ListFormat("en");
 
 function KeyRow({ apiKey }: { apiKey: APIKey }) {
   const revoke = useRevokeAPIKey();
@@ -28,7 +31,7 @@ function KeyRow({ apiKey }: { apiKey: APIKey }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{apiKey.name}</p>
           <p className="truncate text-sm text-muted-foreground">
-            {apiKey.prefix}…, {apiKey.scopes.map((s) => SCOPE_LABELS[s]).join(" and ")}, {used}
+            {apiKey.prefix}…, {listFormat.format(apiKey.scopes.map((s) => SCOPE_LABELS[s]))}, {used}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>

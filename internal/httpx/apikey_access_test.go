@@ -52,14 +52,15 @@ func newKeyRouter(t *testing.T, keys APIKeyResolver) http.Handler {
 }
 
 func defaultKeys() fakeKeys {
-	admin := keyPrincipal(ScopeFilesRead, ScopeFilesWrite)
+	admin := keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption)
 	admin.IsAdmin = true
 	return fakeKeys{keys: map[string]Principal{
-		"read":  keyPrincipal(ScopeFilesRead),
-		"write": keyPrincipal(ScopeFilesWrite),
-		"both":  keyPrincipal(ScopeFilesRead, ScopeFilesWrite),
-		"admin": admin,
-		"none":  keyPrincipal(),
+		"read":       keyPrincipal(ScopeFilesRead),
+		"write":      keyPrincipal(ScopeFilesWrite),
+		"encryption": keyPrincipal(ScopeFilesEncryption),
+		"all":        keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption),
+		"admin":      admin,
+		"none":       keyPrincipal(),
 	}}
 }
 
@@ -99,7 +100,7 @@ var wantKeyRoutes = map[string]string{
 	"POST /api/v1/folders/{id}/move":      ScopeFilesWrite,
 	"POST /api/v1/folders/{id}/trash":     ScopeFilesWrite,
 	"POST /api/v1/folders/{id}/restore":   ScopeFilesWrite,
-	"PUT /api/v1/folders/{id}/encryption": ScopeFilesWrite,
+	"PUT /api/v1/folders/{id}/encryption": ScopeFilesEncryption,
 	"GET /api/v1/trash":                   ScopeFilesRead,
 	"GET /api/v1/search":                  ScopeFilesRead,
 	"GET /api/v1/uploads":                 ScopeFilesWrite,
@@ -113,7 +114,7 @@ func TestAPIKeysReachOnlyTheirListedRoutes(t *testing.T) {
 	h := newKeyRouter(t, defaultKeys())
 	for _, rt := range allRoutes(t, h) {
 		name := rt.method + " " + patternOf(rt.path)
-		rec := keyRequest(h, rt.method, rt.path, "both")
+		rec := keyRequest(h, rt.method, rt.path, "all")
 		_, listed := wantKeyRoutes[name]
 		if isPublic(rt.path) {
 			if rec.Code == http.StatusForbidden && listed {
@@ -151,7 +152,7 @@ func TestPermanentDeletesNeedASession(t *testing.T) {
 	h := newKeyRouter(t, defaultKeys())
 	id := uuid.NewString()
 	for _, target := range []string{"/api/v1/files/" + id, "/api/v1/folders/" + id, "/api/v1/trash"} {
-		if rec := keyRequest(h, http.MethodDelete, target, "both"); rec.Code != http.StatusForbidden {
+		if rec := keyRequest(h, http.MethodDelete, target, "all"); rec.Code != http.StatusForbidden {
 			t.Errorf("DELETE %s: status = %d, want 403", target, rec.Code)
 		}
 	}
@@ -170,6 +171,9 @@ func TestKeysCanOnlyDoWhatTheirScopesSay(t *testing.T) {
 		{"write", http.MethodPost, "/api/v1/files/" + id + "/trash", http.StatusNotImplemented},
 		{"write", http.MethodGet, "/api/v1/files", http.StatusForbidden},
 		{"none", http.MethodGet, "/api/v1/files", http.StatusForbidden},
+		{"write", http.MethodPut, "/api/v1/folders/" + id + "/encryption", http.StatusForbidden},
+		{"encryption", http.MethodPut, "/api/v1/folders/" + id + "/encryption", http.StatusNotImplemented},
+		{"encryption", http.MethodPost, "/api/v1/folders", http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		if rec := keyRequest(h, tt.method, tt.target, tt.token); rec.Code != tt.want {
