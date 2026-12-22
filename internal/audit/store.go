@@ -48,6 +48,10 @@ const (
 	ActionShareExpired      = "file.share_expired"
 	ActionFolderDeleted     = "folder.deleted"
 	ActionFolderEncryption  = "folder.encryption_changed"
+	ActionAlertsChanged     = "alerts.changed"
+	ActionAlertsRemoved     = "alerts.removed"
+	ActionPushDeviceAdded   = "alerts.device_added"
+	ActionPushDeviceRemoved = "alerts.device_removed"
 )
 
 // Event is one recorded action. Metadata must never hold secrets or tokens.

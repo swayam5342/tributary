@@ -405,10 +405,46 @@ export interface components {
       scopes: ("files:read" | "files:write" | "files:encryption")[];
       created_at: string;
       last_used_at: string | null;
+      /** The folder the key is limited to, or null for all files. */
+      folder_id: string | null;
+      folder_name: string | null;
+      /** When the key stops working, or null for never. */
+      expires_at: string | null;
     };
     APIKeyInput: {
       name: string;
       scopes: ("files:read" | "files:write" | "files:encryption")[];
+      /** Limits the key to this folder and what's inside it. */
+      folder_id?: string | null;
+      /** 1 to 3650. Null or missing never expires. */
+      expires_in_days?: number | null;
+    };
+    AlertKind: "ntfy" | "discord" | "telegram" | "json";
+    AlertSettings: {
+      configured: boolean;
+      kind?: components["schemas"]["AlertKind"];
+      /** The address's host. The address itself is never sent back. */
+      host?: string;
+    };
+    AlertInput: {
+      kind: components["schemas"]["AlertKind"];
+      url: string;
+    };
+    PushDevices: {
+      /** The server's VAPID public key, base64url, for PushManager.subscribe. */
+      public_key: string;
+      devices: components["schemas"]["PushDevice"][];
+    };
+    PushDevice: {
+      id: string;
+      /** The push service's host. The endpoint itself is never sent back. */
+      host: string;
+      user_agent: string;
+      created_at: string;
+    };
+    PushSubscription: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
     };
     APIKeyCreated: {
       key: components["schemas"]["APIKey"];
@@ -547,6 +583,21 @@ export interface paths {
     post: JsonOperation<Schemas["APIKeyInput"], { 201: JsonBody<Schemas["APIKeyCreated"]> }>;
   };
   "/api/v1/auth/api-keys/{id}": {
+    delete: PathOperation;
+  };
+  "/api/v1/alerts": {
+    get: Operation<{ 200: JsonBody<Schemas["AlertSettings"]> }>;
+    put: JsonOperation<Schemas["AlertInput"], { 200: JsonBody<Schemas["AlertSettings"]> }>;
+    delete: Operation<{ 204: NoContent }>;
+  };
+  "/api/v1/alerts/test": {
+    post: Operation<{ 204: NoContent }>;
+  };
+  "/api/v1/alerts/push": {
+    get: Operation<{ 200: JsonBody<Schemas["PushDevices"]> }>;
+    post: JsonOperation<Schemas["PushSubscription"], { 201: JsonBody<Schemas["PushDevice"]> }>;
+  };
+  "/api/v1/alerts/push/{id}": {
     delete: PathOperation;
   };
   "/api/v1/auth/google/link": {

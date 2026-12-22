@@ -5,6 +5,7 @@ import type { components } from "@/api/schema";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, FormError } from "@/components/field";
 import { Button } from "@/components/ui/button";
+import { FolderDialog } from "@/features/files/components/dialogs";
 import { formatDate } from "@/lib/format";
 
 import { apiKeysQuery, useCreateAPIKey, useRevokeAPIKey } from "../queries";
@@ -18,7 +19,23 @@ const SCOPE_LABELS: Record<Scope, string> = {
   "files:encryption": "Turn folder encryption on or off",
 };
 
+const EXPIRY_CHOICES = [
+  { days: "", label: "Never" },
+  { days: "30", label: "In 30 days" },
+  { days: "90", label: "In 90 days" },
+  { days: "365", label: "In a year" },
+];
+
 const listFormat = new Intl.ListFormat("en");
+
+function limits(apiKey: APIKey): string {
+  const where = apiKey.folder_name ? `only ${apiKey.folder_name}` : "all files";
+  if (!apiKey.expires_at) {
+    return where;
+  }
+  const verb = new Date(apiKey.expires_at) > new Date() ? "expires" : "expired";
+  return `${where}, ${verb} ${formatDate(apiKey.expires_at)}`;
+}
 
 function KeyRow({ apiKey }: { apiKey: APIKey }) {
   const revoke = useRevokeAPIKey();
@@ -33,6 +50,7 @@ function KeyRow({ apiKey }: { apiKey: APIKey }) {
           <p className="truncate text-sm text-muted-foreground">
             {apiKey.prefix}…, {listFormat.format(apiKey.scopes.map((s) => SCOPE_LABELS[s]))}, {used}
           </p>
+          <p className="truncate text-sm text-muted-foreground">{limits(apiKey)}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
           Revoke
@@ -85,6 +103,9 @@ export function APIKeysSection() {
   const create = useCreateAPIKey();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Scope[]>(["files:read"]);
+  const [folder, setFolder] = useState<{ id: string; name: string } | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [days, setDays] = useState("");
   const [token, setToken] = useState<string | null>(null);
 
   function toggle(scope: Scope, on: boolean) {
@@ -94,11 +115,12 @@ export function APIKeysSection() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     create.mutate(
-      { name, scopes },
+      { name, scopes, folder_id: folder?.id ?? null, expires_in_days: days ? Number(days) : null },
       {
         onSuccess: (created) => {
           setToken(created.token);
           setName("");
+          setFolder(null);
         },
       },
     );
@@ -143,11 +165,60 @@ export function APIKeysSection() {
             </label>
           ))}
         </fieldset>
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Files it can reach</p>
+          <p className="text-sm text-muted-foreground">
+            {folder ? (
+              <>
+                Only <span className="font-medium text-foreground">{folder.name}</span> and what's inside it
+              </>
+            ) : (
+              "All your files"
+            )}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setChoosing(true)}>
+              {folder ? "Choose another folder" : "Limit to a folder"}
+            </Button>
+            {folder && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setFolder(null)}>
+                Allow all files
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="api-key-expiry" className="block text-sm font-medium">
+            Expires
+          </label>
+          <select
+            id="api-key-expiry"
+            className="h-9 max-w-full rounded-full bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={days}
+            onChange={(event) => setDays(event.target.value)}
+          >
+            {EXPIRY_CHOICES.map((choice) => (
+              <option key={choice.days} value={choice.days}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <FormError message={create.error?.message} />
         <Button type="submit" variant="outline" disabled={create.isPending}>
           Create key
         </Button>
       </form>
+      {choosing && (
+        <FolderDialog
+          title="Limit the key to a folder"
+          onChoose={(chosen) => {
+            setFolder(chosen);
+            setChoosing(false);
+          }}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </>
   );
 }

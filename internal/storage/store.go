@@ -12,6 +12,7 @@ import (
 
 	"github.com/swayam5342/tributary/internal/audit"
 	"github.com/swayam5342/tributary/internal/db/dbgen"
+	"github.com/swayam5342/tributary/internal/provider"
 	"github.com/swayam5342/tributary/internal/secrets"
 )
 
@@ -202,9 +203,10 @@ func (s *Store) ListAllConnectionsForJobs(ctx context.Context) ([]record, error)
 	return records, nil
 }
 
-// RecordConnectionCheck saves what the background sync saw of one account.
-func (s *Store) RecordConnectionCheck(ctx context.Context, id uuid.UUID, ok bool, used int64) error {
-	err := s.queries.RecordConnectionCheck(ctx, dbgen.RecordConnectionCheckParams{ID: id, CheckOk: ok, UsedBytes: used})
+// RecordConnectionCheck saves what the background sync saw of one account. The limit is 0
+// for an account without one.
+func (s *Store) RecordConnectionCheck(ctx context.Context, id uuid.UUID, ok bool, quota provider.Quota) error {
+	err := s.queries.RecordConnectionCheck(ctx, dbgen.RecordConnectionCheckParams{ID: id, CheckOk: ok, UsedBytes: quota.Used, LimitBytes: quota.Limit})
 	if err != nil {
 		return fmt.Errorf("record connection check: %w", err)
 	}

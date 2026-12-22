@@ -139,6 +139,55 @@ export function AccountDialog({ fileIds, name, from, onDone, onClose }: AccountD
   );
 }
 
+const rowStyle = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-raised [&_svg]:size-[18px] [&_svg]:shrink-0";
+
+interface FolderBrowserProps {
+  /** Comes before the open folder's name, as in "Moving to". */
+  label: string;
+  folderId: string | undefined;
+  onOpen: (folderId: string | undefined) => void;
+  /** Folders not offered, such as ones being moved, which can't go inside themselves. */
+  hidden?: Set<string>;
+}
+
+/** A small folder browser: open folders until you're in the one you want. */
+export function FolderBrowser({ label, folderId, onOpen, hidden }: FolderBrowserProps) {
+  const { data, isPending, isError } = useQuery(folderQuery(folderId));
+  const parent = data?.path.at(-2)?.id;
+  const here = data?.path.at(-1);
+  const folders = data?.folders.filter((folder) => !hidden?.has(folder.id)) ?? [];
+
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        {label} <span className="font-medium text-foreground">{here?.name ?? "Files"}</span>
+      </p>
+      {isError && <FormError message="This folder couldn't be loaded." />}
+      <ul className="-mx-2.5 max-h-60 overflow-y-auto">
+        {here && (
+          <li>
+            <button type="button" className={rowStyle} onClick={() => onOpen(parent)}>
+              <ChevronLeft />
+              Back
+            </button>
+          </li>
+        )}
+        {folders.map((folder) => (
+          <li key={folder.id}>
+            <button type="button" className={rowStyle} onClick={() => onOpen(folder.id)}>
+              <Folder className="text-muted-foreground" />
+              <span className="truncate">{folder.name}</span>
+            </button>
+          </li>
+        ))}
+        {!isPending && folders.length === 0 && (
+          <li className="px-2.5 py-2 text-sm text-muted-foreground">There are no folders here.</li>
+        )}
+      </ul>
+    </>
+  );
+}
+
 interface MoveDialogProps {
   items: Item[];
   name: string;
@@ -146,18 +195,12 @@ interface MoveDialogProps {
   onClose: () => void;
 }
 
-/** A small folder browser: open folders until you're where the items should go. */
 export function MoveDialog({ items, name, onDone, onClose }: MoveDialogProps) {
   const [folderId, setFolderId] = useState<string | undefined>(undefined);
-  const { data, isPending, isError } = useQuery(folderQuery(folderId));
+  const { isPending } = useQuery(folderQuery(folderId));
   const move = useMove();
   const [moving, setMoving] = useState(false);
-  const parent = data?.path.at(-2)?.id;
-  const here = data?.path.at(-1);
-  // A folder can't go inside itself, so it isn't offered as a place to open.
   const moved = new Set(items.filter((item) => item.kind === "folder").map((item) => item.id));
-  const folders = data?.folders.filter((folder) => !moved.has(folder.id)) ?? [];
-  const rowStyle = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-raised [&_svg]:size-[18px] [&_svg]:shrink-0";
 
   /** One at a time, so a failure stops the move and its message stays on screen. */
   async function handleMove() {
@@ -176,31 +219,7 @@ export function MoveDialog({ items, name, onDone, onClose }: MoveDialogProps) {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle className="truncate text-base font-semibold">Move {name}</DialogTitle>
-        <p className="text-sm text-muted-foreground">
-          Moving to <span className="font-medium text-foreground">{here?.name ?? "Files"}</span>
-        </p>
-        {isError && <FormError message="This folder couldn't be loaded." />}
-        <ul className="-mx-2.5 max-h-60 overflow-y-auto">
-          {here && (
-            <li>
-              <button type="button" className={rowStyle} onClick={() => setFolderId(parent)}>
-                <ChevronLeft />
-                Back
-              </button>
-            </li>
-          )}
-          {folders.map((folder) => (
-            <li key={folder.id}>
-              <button type="button" className={rowStyle} onClick={() => setFolderId(folder.id)}>
-                <Folder className="text-muted-foreground" />
-                <span className="truncate">{folder.name}</span>
-              </button>
-            </li>
-          ))}
-          {!isPending && folders.length === 0 && (
-            <li className="px-2.5 py-2 text-sm text-muted-foreground">There are no folders here.</li>
-          )}
-        </ul>
+        <FolderBrowser label="Moving to" folderId={folderId} onOpen={setFolderId} hidden={moved} />
         <FormError message={move.error?.message} />
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
@@ -210,6 +229,38 @@ export function MoveDialog({ items, name, onDone, onClose }: MoveDialogProps) {
           </DialogClose>
           <Button disabled={moving || isPending} onClick={() => void handleMove()}>
             Move here
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface FolderDialogProps {
+  title: string;
+  onChoose: (folder: { id: string; name: string }) => void;
+  onClose: () => void;
+}
+
+/** Picks one folder. The top level isn't a folder, so it can't be chosen. */
+export function FolderDialog({ title, onChoose, onClose }: FolderDialogProps) {
+  const [folderId, setFolderId] = useState<string | undefined>(undefined);
+  const { data } = useQuery(folderQuery(folderId));
+  const here = data?.path.at(-1);
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle className="truncate text-base font-semibold">{title}</DialogTitle>
+        <FolderBrowser label="In" folderId={folderId} onOpen={setFolderId} />
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="soft">
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button disabled={!here} onClick={() => here && onChoose({ id: here.id, name: here.name })}>
+            Choose this folder
           </Button>
         </div>
       </DialogContent>

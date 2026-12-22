@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +45,11 @@ func TestAPIKeys(t *testing.T) {
 		{"bad input is refused", testKeyValidation},
 		{"last use is recorded", testKeyLastUsed},
 		{"creating and revoking are audited", testKeyAudit},
+		{"a key can be limited to a folder", testKeyFolder},
+		{"a key's folder has to be the owner's and out of the trash", testKeyFolderIsChecked},
+		{"deleting a key's folder deletes the key", testKeyFolderDeleted},
+		{"an expired key stops working", testExpiredKeyStops},
+		{"expiry has to be 1 to 3650 days", testKeyExpiryIsChecked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,7 +70,7 @@ func TestAPIKeys(t *testing.T) {
 
 func (f *fixture) key(t *testing.T, userID uuid.UUID, scopes ...string) (APIKey, string) {
 	t.Helper()
-	created, token, err := f.service.CreateAPIKey(f.ctx, userID, "Backup script", scopes, client)
+	created, token, err := f.service.CreateAPIKey(f.ctx, userID, APIKeyInput{Name: "Backup script", Scopes: scopes}, client)
 	if err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
@@ -183,7 +189,7 @@ func testKeyValidation(t *testing.T, f *fixture) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, _, err := f.service.CreateAPIKey(f.ctx, user.ID, tt.key, tt.scopes, client); !errors.Is(err, ErrInvalidAPIKey) {
+			if _, _, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: tt.key, Scopes: tt.scopes}, client); !errors.Is(err, ErrInvalidAPIKey) {
 				t.Errorf("error = %v, want ErrInvalidAPIKey", err)
 			}
 		})
@@ -276,5 +282,110 @@ func testKeyHandlers(t *testing.T, pool *pgxpool.Pool) {
 
 	if rec := owner.do(http.MethodDelete, "/api/v1/auth/api-keys/"+id, nil); rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke: status = %d", rec.Code)
+	}
+}
+
+// folder makes a folder straight in the database, because auth can't use the files feature.
+func (f *fixture) folder(t *testing.T, userID uuid.UUID, parent *uuid.UUID, trashed bool) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	err := f.pool.QueryRow(f.ctx,
+		`INSERT INTO folders (user_id, parent_id, name, trashed_at) VALUES ($1, $2, 'Backups', CASE WHEN $3 THEN now() END) RETURNING id`,
+		userID, parent, trashed).Scan(&id)
+	if err != nil {
+		t.Fatalf("insert folder: %v", err)
+	}
+	return id
+}
+
+func testKeyFolder(t *testing.T, f *fixture) {
+	user := f.register(t, "person@example.org").User
+	folder := f.folder(t, user.ID, nil, false)
+	created, token, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: "Backup script", Scopes: allScopes, FolderID: &folder}, client)
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if created.FolderID == nil || *created.FolderID != folder || created.FolderName == nil || *created.FolderName != "Backups" {
+		t.Errorf("created = %+v", created)
+	}
+	principal, err := f.service.ResolveAPIKey(f.ctx, token)
+	if err != nil {
+		t.Fatalf("ResolveAPIKey: %v", err)
+	}
+	if principal.Key.FolderID == nil || *principal.Key.FolderID != folder {
+		t.Errorf("principal's folder = %v, want %v", principal.Key.FolderID, folder)
+	}
+	keys, err := f.service.ListAPIKeys(f.ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListAPIKeys: %v", err)
+	}
+	if len(keys) != 1 || keys[0].FolderName == nil || *keys[0].FolderName != "Backups" {
+		t.Errorf("keys = %+v", keys)
+	}
+}
+
+func testKeyFolderIsChecked(t *testing.T, f *fixture) {
+	user := f.register(t, "person@example.org").User
+	someoneElse := f.register(t, "else@example.org").User
+	trashed := f.folder(t, user.ID, nil, true)
+	insideTrashed := f.folder(t, user.ID, &trashed, false)
+	for name, folder := range map[string]uuid.UUID{
+		"someone else's":          f.folder(t, someoneElse.ID, nil, false),
+		"in the trash":            trashed,
+		"inside a trashed folder": insideTrashed,
+		"made up":                 uuid.New(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: "Script", Scopes: allScopes, FolderID: &folder}, client)
+			if !errors.Is(err, ErrInvalidAPIKey) {
+				t.Errorf("error = %v, want ErrInvalidAPIKey", err)
+			}
+		})
+	}
+}
+
+func testKeyFolderDeleted(t *testing.T, f *fixture) {
+	user := f.register(t, "person@example.org").User
+	folder := f.folder(t, user.ID, nil, false)
+	_, token, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: "Script", Scopes: allScopes, FolderID: &folder}, client)
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `DELETE FROM folders WHERE id = $1`, folder); err != nil {
+		t.Fatalf("delete folder: %v", err)
+	}
+	if _, err := f.service.ResolveAPIKey(f.ctx, token); !errors.Is(err, httpx.ErrNoSession) {
+		t.Errorf("error = %v, want ErrNoSession: the key must not outlive its folder and reach everything", err)
+	}
+}
+
+func testExpiredKeyStops(t *testing.T, f *fixture) {
+	user := f.register(t, "person@example.org").User
+	days := 30
+	created, token, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: "Script", Scopes: allScopes, ExpiresInDays: &days}, client)
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if created.ExpiresAt == nil || time.Until(*created.ExpiresAt) < 29*24*time.Hour {
+		t.Fatalf("ExpiresAt = %v, want about 30 days away", created.ExpiresAt)
+	}
+	if _, err := f.service.ResolveAPIKey(f.ctx, token); err != nil {
+		t.Fatalf("ResolveAPIKey before expiry: %v", err)
+	}
+	if _, err := f.pool.Exec(f.ctx, `UPDATE api_keys SET expires_at = now() - interval '1 minute' WHERE id = $1`, created.ID); err != nil {
+		t.Fatalf("expire key: %v", err)
+	}
+	if _, err := f.service.ResolveAPIKey(f.ctx, token); !errors.Is(err, httpx.ErrNoSession) {
+		t.Errorf("error = %v, want ErrNoSession", err)
+	}
+}
+
+func testKeyExpiryIsChecked(t *testing.T, f *fixture) {
+	user := f.register(t, "person@example.org").User
+	for _, days := range []int{0, -1, 3651} {
+		_, _, err := f.service.CreateAPIKey(f.ctx, user.ID, APIKeyInput{Name: "Script", Scopes: allScopes, ExpiresInDays: &days}, client)
+		if !errors.Is(err, ErrInvalidAPIKey) {
+			t.Errorf("%d days: error = %v, want ErrInvalidAPIKey", days, err)
+		}
 	}
 }

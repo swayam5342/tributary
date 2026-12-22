@@ -48,7 +48,7 @@ func (q *Queries) ClearPartCopiesOnConnectionForOwner(ctx context.Context, arg C
 const createConnection = `-- name: CreateConnection :one
 INSERT INTO storage_connections (id, user_id, provider, name, settings, secret_key_id, secret_ciphertext)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+RETURNING id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 `
 
 type CreateConnectionParams struct {
@@ -87,6 +87,9 @@ func (q *Queries) CreateConnection(ctx context.Context, arg CreateConnectionPara
 		&i.UsedBytes,
 		&i.FoldersSyncedAt,
 		&i.Draining,
+		&i.LimitBytes,
+		&i.AlertedUnreachableAt,
+		&i.AlertedFullAt,
 	)
 	return i, err
 }
@@ -153,7 +156,7 @@ func (q *Queries) DeleteSplitFilesOnConnectionForOwner(ctx context.Context, arg 
 }
 
 const getConnectionByNameForOwner = `-- name: GetConnectionByNameForOwner :one
-SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 FROM storage_connections
 WHERE user_id = $1 AND name = $2
 `
@@ -181,12 +184,15 @@ func (q *Queries) GetConnectionByNameForOwner(ctx context.Context, arg GetConnec
 		&i.UsedBytes,
 		&i.FoldersSyncedAt,
 		&i.Draining,
+		&i.LimitBytes,
+		&i.AlertedUnreachableAt,
+		&i.AlertedFullAt,
 	)
 	return i, err
 }
 
 const getConnectionForOwner = `-- name: GetConnectionForOwner :one
-SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 FROM storage_connections
 WHERE user_id = $1 AND id = $2
 `
@@ -214,6 +220,9 @@ func (q *Queries) GetConnectionForOwner(ctx context.Context, arg GetConnectionFo
 		&i.UsedBytes,
 		&i.FoldersSyncedAt,
 		&i.Draining,
+		&i.LimitBytes,
+		&i.AlertedUnreachableAt,
+		&i.AlertedFullAt,
 	)
 	return i, err
 }
@@ -256,7 +265,7 @@ func (q *Queries) GetUploadRoutingForOwner(ctx context.Context, userID uuid.UUID
 }
 
 const listAllConnectionsForJobs = `-- name: ListAllConnectionsForJobs :many
-SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 FROM storage_connections
 ORDER BY created_at, id
 `
@@ -286,6 +295,9 @@ func (q *Queries) ListAllConnectionsForJobs(ctx context.Context) ([]StorageConne
 			&i.UsedBytes,
 			&i.FoldersSyncedAt,
 			&i.Draining,
+			&i.LimitBytes,
+			&i.AlertedUnreachableAt,
+			&i.AlertedFullAt,
 		); err != nil {
 			return nil, err
 		}
@@ -298,7 +310,7 @@ func (q *Queries) ListAllConnectionsForJobs(ctx context.Context) ([]StorageConne
 }
 
 const listConnectionsForOwner = `-- name: ListConnectionsForOwner :many
-SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+SELECT id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 FROM storage_connections
 WHERE user_id = $1
 ORDER BY created_at, id
@@ -328,6 +340,9 @@ func (q *Queries) ListConnectionsForOwner(ctx context.Context, userID uuid.UUID)
 			&i.UsedBytes,
 			&i.FoldersSyncedAt,
 			&i.Draining,
+			&i.LimitBytes,
+			&i.AlertedUnreachableAt,
+			&i.AlertedFullAt,
 		); err != nil {
 			return nil, err
 		}
@@ -434,19 +449,29 @@ const recordConnectionCheck = `-- name: RecordConnectionCheck :exec
 UPDATE storage_connections
 SET checked_at = now(),
     check_ok = $1::boolean,
-    used_bytes = CASE WHEN $1::boolean THEN $2::bigint ELSE used_bytes END
-WHERE id = $3
+    alerted_unreachable_at = CASE WHEN $1::boolean THEN NULL ELSE alerted_unreachable_at END,
+    used_bytes = CASE WHEN $1::boolean THEN $2::bigint ELSE used_bytes END,
+    limit_bytes = CASE WHEN $1::boolean THEN $3::bigint ELSE limit_bytes END
+WHERE id = $4
 `
 
 type RecordConnectionCheckParams struct {
-	CheckOk   bool
-	UsedBytes int64
-	ID        uuid.UUID
+	CheckOk    bool
+	UsedBytes  int64
+	LimitBytes int64
+	ID         uuid.UUID
 }
 
-// A failed check keeps the last known usage, which is better than nothing.
+// A failed check keeps the last known usage, which is better than nothing. One that
+// works clears the outage's alert mark, so another outage is announced even if the
+// alerts job never saw this recovery.
 func (q *Queries) RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) error {
-	_, err := q.db.Exec(ctx, recordConnectionCheck, arg.CheckOk, arg.UsedBytes, arg.ID)
+	_, err := q.db.Exec(ctx, recordConnectionCheck,
+		arg.CheckOk,
+		arg.UsedBytes,
+		arg.LimitBytes,
+		arg.ID,
+	)
 	return err
 }
 
@@ -511,7 +536,7 @@ SET settings = $3,
     secret_ciphertext = $5,
     updated_at = now()
 WHERE user_id = $1 AND id = $2
-RETURNING id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining
+RETURNING id, user_id, provider, name, settings, secret_key_id, secret_ciphertext, created_at, updated_at, checked_at, check_ok, used_bytes, folders_synced_at, draining, limit_bytes, alerted_unreachable_at, alerted_full_at
 `
 
 type UpdateConnectionForOwnerParams struct {
@@ -546,6 +571,9 @@ func (q *Queries) UpdateConnectionForOwner(ctx context.Context, arg UpdateConnec
 		&i.UsedBytes,
 		&i.FoldersSyncedAt,
 		&i.Draining,
+		&i.LimitBytes,
+		&i.AlertedUnreachableAt,
+		&i.AlertedFullAt,
 	)
 	return i, err
 }

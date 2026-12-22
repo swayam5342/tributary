@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 export const GITHUB = "https://github.com/swayam5342/tributary";
-export const DOCKER_HUB = "https://hub.docker.com/r/swayam5342/tributary-api";
+export const IMAGES = "https://github.com/swayam5342/tributary/pkgs/container/tributary-api";
 
 // The nav's mark, in the text colour. It's on the page once, so its mask id can be fixed.
 function Mark() {
@@ -74,7 +74,7 @@ export function SiteFooter() {
           <Link href="/self-host">Self-host</Link>
           <Link href="/api-guide">API guide</Link>
           <a href={GITHUB}>GitHub</a>
-          <a href={DOCKER_HUB}>Docker Hub</a>
+          <a href={IMAGES}>Images</a>
           <a href={`${GITHUB}/blob/main/LICENSE`}>MIT licence</a>
           <Link href="/privacy">Privacy policy</Link>
           <Link href="/terms">Terms of service</Link>

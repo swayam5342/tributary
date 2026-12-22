@@ -38,16 +38,26 @@ func (sessions) ResolveSession(_ context.Context, token string) (httpx.Principal
 	return httpx.Principal{UserID: id, SessionID: id}, nil
 }
 
-// keys signs requests in by treating "user-id:scope" as an API key.
+// keys signs requests in by treating "user-id:scope,scope" as an API key, with
+// "@folder-id" on the end for a key limited to a folder.
 type keys struct{}
 
 func (keys) ResolveAPIKey(_ context.Context, token string) (httpx.Principal, error) {
-	raw, scope, _ := strings.Cut(token, ":")
+	raw, rest, _ := strings.Cut(token, ":")
 	id, err := uuid.Parse(raw)
 	if err != nil {
 		return httpx.Principal{}, httpx.ErrNoSession
 	}
-	return httpx.Principal{UserID: id, Key: &httpx.KeyAccess{ID: id, Scopes: []string{scope}}}, nil
+	scopes, folder, limited := strings.Cut(rest, "@")
+	key := &httpx.KeyAccess{ID: id, Scopes: strings.Split(scopes, ",")}
+	if limited {
+		folderID, err := uuid.Parse(folder)
+		if err != nil {
+			return httpx.Principal{}, httpx.ErrNoSession
+		}
+		key.FolderID = &folderID
+	}
+	return httpx.Principal{UserID: id, Key: key}, nil
 }
 
 type server struct {
@@ -177,6 +187,11 @@ func TestHandlers(t *testing.T) {
 		{"an api key can't destroy anything", testKeyCannotDestroy},
 		{"bad ids are refused", testBadIDs},
 		{"second copies are asked for over http, not with keys", testHandlerKeepCopy},
+		{"a key limited to a folder reaches nothing outside it", testKeyFolderBoundary},
+		{"a key limited to a folder works inside it, as its top level", testKeyFolderInside},
+		{"a key's folder in the trash stops the key", testKeyFolderTrashed},
+		{"a key's folder holds at its edges", testKeyFolderEdges},
+		{"a key's folder deep under the trash stops the key", testKeyFolderDeep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,6 +206,7 @@ func TestHandlers(t *testing.T) {
 				Sessions:     sessions{},
 				APIKeys:      keys{},
 				Files:        NewHandler(f.service, logger),
+				Alerts:       apigen.Unimplemented{},
 			})})
 		})
 	}

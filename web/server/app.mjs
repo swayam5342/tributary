@@ -51,6 +51,7 @@ const CONTENT_TYPES = {
   ".png": "image/png",
   ".svg": "image/svg+xml",
   ".txt": "text/plain; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
 };
 
@@ -189,7 +190,17 @@ function sendFile(req, res, file, cacheControl) {
   pipeline(createReadStream(file), res, () => {});
 }
 
+// Where a phone's share menu posts files. The service worker answers it, so a post that
+// reaches here came before the worker was running. The body is never read: a shared video
+// would be streamed in only to be thrown away.
+const SHARE_PATH = "/share";
+
 async function serveStatic(req, res, root, index, pathname) {
+  if (req.method === "POST" && pathname === SHARE_PATH) {
+    res.writeHead(303, { Location: `${SHARE_PATH}?lost=1`, Connection: "close" });
+    res.end();
+    return;
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     sendError(res, 405, "method_not_allowed", "Method not allowed.");
     return;
@@ -199,7 +210,9 @@ async function serveStatic(req, res, root, index, pathname) {
   if (file && (await isFile(file))) {
     // Vite puts a content hash in the names of files under assets/.
     const isHashed = pathname.startsWith("/assets/");
-    sendFile(req, res, file, isHashed ? "public, max-age=31536000, immutable" : undefined);
+    // The service worker is checked on every visit, so a new one is picked up straight away.
+    const cache = isHashed ? "public, max-age=31536000, immutable" : pathname === "/sw.js" ? "no-cache" : undefined;
+    sendFile(req, res, file, cache);
     return;
   }
 

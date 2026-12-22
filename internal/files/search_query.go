@@ -5,10 +5,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // searchFilter is what a search box's text asks for. Everything in it has to match.
 type searchFilter struct {
+	// within limits it to a folder and what's inside, for an API key limited to one.
+	within *uuid.UUID
 	// words and without are parts of a name it must and mustn't contain.
 	words   []string
 	without []string

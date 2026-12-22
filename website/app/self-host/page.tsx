@@ -27,6 +27,7 @@ const GROUPS: DocGroup[] = [
       ["copies", "Second copies"],
       ["split", "Splitting large files"],
       ["checks", "File checks"],
+      ["alerts", "Alerts"],
       ["admin", "Admin commands"],
       ["update", "Update and back up"],
     ],
@@ -144,6 +145,10 @@ export default function SelfHost() {
         The compose file already trusts a proxy on the same machine, so the rate limits and the audit log see your visitors' real addresses.
         If your proxy runs somewhere else, add <code>TRUSTED_PROXIES</code> to <code>.env</code> with its address or range.
       </p>
+      <p>
+        Over HTTPS, a phone can install Tributary from the browser's menu. It then opens like an app, even without a connection, and on
+        Android it shows up when you share files from another app.
+      </p>
     </section>
 
     <section>
@@ -198,6 +203,26 @@ export default function SelfHost() {
     </section>
 
     <section>
+      <h2 id="alerts">Alerts</h2>
+      <p>
+        Each person can have alerts sent to ntfy, Discord, a Telegram bot or any address that takes JSON, from <strong>Account</strong>. They say when an
+        account can't be reached or is nearly full, when files go missing, change or are damaged, and when an API key is about to expire.
+      </p>
+      <p>
+        They can also arrive as notifications on a phone or computer, from <strong>Notify this device</strong> on the same page. That needs
+        HTTPS, or <code>127.0.0.1</code> on the computer itself, and on an iPhone, Tributary added to the Home Screen first. Notifications go
+        through the browser's own push service, encrypted so only that device can read them, and need nothing set up on your server.
+      </p>
+      <p>
+        Your server refuses to send to private, loopback and other local addresses, checked after the name is looked up, so an alert
+        address can't be pointed at things on its own network. It doesn't know your firewall, though: a service with a public address
+        that only your network can reach isn't caught. To use a ntfy of your own, add <code>ALERT_ALLOWED_HOSTS</code> to{" "}
+        <code>.env</code> with its host name, address or range, separated by commas, then run <code>docker compose up -d</code> again
+        so the server sees it. Those can use <code>http://</code> too.
+      </p>
+    </section>
+
+    <section>
       <h2 id="admin">Admin commands</h2>
       <p>Run these on the server, from the folder with your compose file:</p>
       <CodeTabs samples={[{ label: "Shell", code: "docker compose exec api /tributary-cli help\ndocker compose exec api /tributary-cli status" }]} />
@@ -222,6 +247,11 @@ export default function SelfHost() {
       <p>To update, change the version in <code>docker-compose.yml</code>, then run:</p>
       <CodeTabs samples={[{ label: "Shell", code: "docker compose pull\ndocker compose up -d" }]} />
       <p>Database changes apply by themselves when the server starts.</p>
+      <p>
+        The images are on GitHub's container registry. If your <code>docker-compose.yml</code> still says{" "}
+        <code>swayam5342/tributary-api</code> and <code>swayam5342/tributary-web</code>, from Docker Hub, put <code>ghcr.io/</code> in front
+        of both, or download the file again. Docker Hub gets no new releases.
+      </p>
       <p>
         Your files are safe in Drive, but the trash, links, users and keys live in the database. The <code>backup</code> service copies it
         into a <code>backups</code> folder once a day, starting an hour after it first runs, and keeps the last week. Copy that folder somewhere else too, along with your{" "}

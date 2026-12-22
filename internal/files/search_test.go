@@ -65,6 +65,7 @@ func TestSearchAndPool(t *testing.T) {
 				Sessions:     sessions{},
 				APIKeys:      keys{},
 				Files:        NewHandler(f.service, logger),
+				Alerts:       apigen.Unimplemented{},
 			})})
 		})
 	}
@@ -72,7 +73,7 @@ func TestSearchAndPool(t *testing.T) {
 
 func (f *fixture) search(t *testing.T, a account, query string) Listing {
 	t.Helper()
-	results, err := f.service.Search(f.ctx, a.id, query, "")
+	results, err := f.service.Search(f.ctx, a.id, query, "", nil)
 	if err != nil {
 		t.Fatalf("Search(%q): %v", query, err)
 	}
@@ -168,7 +169,7 @@ func testSearchEscapesWildcards(t *testing.T, s *server) {
 func testSearchValidates(t *testing.T, s *server) {
 	a := s.account(t)
 	for _, query := range []string{"", "   ", strings.Repeat("x", 256)} {
-		if _, err := s.service.Search(s.ctx, a.id, query, ""); !errors.Is(err, ErrInvalidSearch) {
+		if _, err := s.service.Search(s.ctx, a.id, query, "", nil); !errors.Is(err, ErrInvalidSearch) {
 			t.Errorf("Search(%q): error = %v, want ErrInvalidSearch", query, err)
 		}
 	}
@@ -392,7 +393,7 @@ func TestSearchFilters(t *testing.T) {
 
 	names := func(query, sort string) string {
 		t.Helper()
-		found, err := f.service.Search(ctx, user, query, sort)
+		found, err := f.service.Search(ctx, user, query, sort, nil)
 		if err != nil {
 			t.Fatalf("Search(%q): %v", query, err)
 		}
@@ -441,14 +442,14 @@ func TestSearchFilters(t *testing.T) {
 	}
 
 	// A folder can't have a type, and a word still finds one.
-	withWords, err := f.service.Search(ctx, user, "trip", "")
+	withWords, err := f.service.Search(ctx, user, "trip", "", nil)
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 	if len(withWords.Folders) != 1 || len(withWords.Files) != 1 {
 		t.Errorf("trip = %+v", withWords)
 	}
-	withType, err := f.service.Search(ctx, user, "trip type:text", "")
+	withType, err := f.service.Search(ctx, user, "trip type:text", "", nil)
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}

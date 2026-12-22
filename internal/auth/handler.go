@@ -386,7 +386,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrRegistrationClosed):
 		httpx.WriteError(w, r, http.StatusForbidden, codeRegistrationClosed, "This server doesn't take sign-ups. Ask its admin for an account.")
 	case errors.Is(err, ErrInvalidAPIKey):
-		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidAPIKey, "Give the key a name and at least one permission.")
+		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidAPIKey, "Give the key a name and at least one permission. A folder has to be yours and not in the trash, and expiry is 1 to 3650 days.")
 	case errors.Is(err, ErrNoPassword):
 		httpx.WriteError(w, r, http.StatusBadRequest, codePasswordNotSet, "This account signs in with Google and has no password.")
 	case errors.Is(err, ErrInvalidCode):

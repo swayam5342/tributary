@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/swayam5342/tributary/internal/admin"
+	"github.com/swayam5342/tributary/internal/alerts"
 	"github.com/swayam5342/tributary/internal/auth"
 	"github.com/swayam5342/tributary/internal/config"
 	"github.com/swayam5342/tributary/internal/db"
@@ -74,6 +75,15 @@ func run() error {
 	}
 	filesService := files.NewService(files.NewStore(pool), storageService)
 	settings := admin.NewStore(pool)
+	alertsStore := alerts.NewStore(pool)
+	pushKey, replaced, err := alerts.LoadPushKey(ctx, alertsStore, keyring, cfg.PublicURL)
+	if err != nil {
+		return fmt.Errorf("load push key: %w", err)
+	}
+	if replaced {
+		logger.Warn("the push key couldn't be opened with ENCRYPTION_KEYS, so a new one was made; devices must turn notifications on again")
+	}
+	alertsService := alerts.NewService(alertsStore, keyring, alerts.NewSender(cfg.AlertAllowedHosts, cfg.AlertAllowedNets), pushKey)
 	runner, err := jobs.Start(ctx, jobs.Deps{
 		Pool:     pool,
 		Logger:   logger,
@@ -81,6 +91,7 @@ func run() error {
 		Sessions: authService,
 		Uploads:  filesService,
 		Files:    filesService,
+		Alerts:   alertsService,
 		Runs:     settings,
 	})
 	if err != nil {
@@ -99,6 +110,7 @@ func run() error {
 		Admin:          admin.NewHandler(adminService, logger),
 		Storage:        storage.NewHandler(storageService, logger, syncNewAccount(filesService)),
 		Files:          files.NewHandler(filesService, logger),
+		Alerts:         alerts.NewHandler(alertsService, logger),
 	})
 
 	// There is no WriteTimeout or ReadTimeout because uploads and downloads can

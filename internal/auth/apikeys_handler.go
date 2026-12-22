@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/oapi-codegen/runtime/types"
 
 	"github.com/swayam5342/tributary/internal/httpx"
@@ -30,13 +31,20 @@ func (h *Handler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	principal, _ := httpx.PrincipalFrom(r.Context())
 	var body struct {
-		Name   string   `json:"name"`
-		Scopes []string `json:"scopes"`
+		Name          string     `json:"name"`
+		Scopes        []string   `json:"scopes"`
+		FolderID      *uuid.UUID `json:"folder_id"`
+		ExpiresInDays *int       `json:"expires_in_days"`
 	}
 	if !httpx.DecodeJSON(w, r, &body) {
 		return
 	}
-	created, token, err := h.service.CreateAPIKey(r.Context(), principal.UserID, body.Name, body.Scopes, clientFrom(r))
+	created, token, err := h.service.CreateAPIKey(r.Context(), principal.UserID, APIKeyInput{
+		Name:          body.Name,
+		Scopes:        body.Scopes,
+		FolderID:      body.FolderID,
+		ExpiresInDays: body.ExpiresInDays,
+	}, clientFrom(r))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -64,6 +72,9 @@ func toAPIKeyBody(key APIKey) apigen.APIKey {
 		Name:       key.Name,
 		Prefix:     key.Prefix,
 		Scopes:     scopes,
+		FolderId:   key.FolderID,
+		FolderName: key.FolderName,
+		ExpiresAt:  key.ExpiresAt,
 		CreatedAt:  key.CreatedAt,
 		LastUsedAt: key.LastUsedAt,
 	}

@@ -347,7 +347,7 @@ func testDeleteExpiredSessions(t *testing.T, f *fixture) {
 func testAPIKeyWaitsForPasswordChange(t *testing.T, f *fixture) {
 	admin := f.register(t, "admin@example.org")
 	person := f.register(t, "person@example.org")
-	_, token, err := f.service.CreateAPIKey(f.ctx, person.User.ID, "script", []string{"files:read"}, client)
+	_, token, err := f.service.CreateAPIKey(f.ctx, person.User.ID, APIKeyInput{Name: "script", Scopes: []string{"files:read"}}, client)
 	if err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}

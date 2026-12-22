@@ -112,6 +112,17 @@ type AdminHandlers interface {
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params apigen.ListAuditEventsParams)
 }
 
+// AlertsHandlers is the part of the API the alerts feature implements.
+type AlertsHandlers interface {
+	GetAlerts(w http.ResponseWriter, r *http.Request)
+	SetAlerts(w http.ResponseWriter, r *http.Request)
+	DeleteAlerts(w http.ResponseWriter, r *http.Request)
+	TestAlerts(w http.ResponseWriter, r *http.Request)
+	GetPushDevices(w http.ResponseWriter, r *http.Request)
+	AddPushDevice(w http.ResponseWriter, r *http.Request)
+	RemovePushDevice(w http.ResponseWriter, r *http.Request, id types.UUID)
+}
+
 // Deps is everything the router needs.
 type Deps struct {
 	Logger *slog.Logger
@@ -125,6 +136,7 @@ type Deps struct {
 	Admin          AdminHandlers
 	Storage        StorageHandlers
 	Files          FilesHandlers
+	Alerts         AlertsHandlers
 }
 
 // NewRouter returns the handler for the whole server.
@@ -144,6 +156,7 @@ func NewRouter(d Deps) http.Handler {
 		AdminHandlers:   d.Admin,
 		StorageHandlers: d.Storage,
 		FilesHandlers:   d.Files,
+		AlertsHandlers:  d.Alerts,
 		db:              d.DB,
 		logger:          d.Logger,
 	}

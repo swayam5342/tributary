@@ -77,6 +77,7 @@ func TestUsage(t *testing.T) {
 		Admin:        apigen.Unimplemented{},
 		Storage:      apigen.Unimplemented{},
 		Files:        NewHandler(f.service, logger),
+		Alerts:       apigen.Unimplemented{},
 	})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/usage", nil)
 	req.AddCookie(&http.Cookie{Name: httpx.SessionCookieName, Value: user.String()})

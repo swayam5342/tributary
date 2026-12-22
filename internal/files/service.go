@@ -37,6 +37,7 @@ var (
 	ErrFileTooLarge    = errors.New("file too large")
 	ErrInvalidMove     = errors.New("a folder can't move into itself")
 	ErrNotInTrash      = errors.New("not in the trash")
+	ErrParentTrashed   = errors.New("its folder is in the trash")
 	ErrProviderFailed  = errors.New("storage account failed")
 	ErrObjectMissing   = errors.New("stored object is missing")
 	ErrInvalidSearch   = errors.New("invalid search")

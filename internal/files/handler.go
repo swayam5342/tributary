@@ -24,6 +24,7 @@ const (
 	codeInvalidUpload       = "invalid_upload"
 	codeInvalidName         = "invalid_name"
 	codeInvalidMove         = "invalid_move"
+	codeParentTrashed       = "parent_trashed"
 	codeNotInTrash          = "not_in_trash"
 	codeFileTooLarge        = "file_too_large"
 	codeConnectionNotFound  = "connection_not_found"
@@ -126,15 +127,62 @@ func userID(r *http.Request) types.UUID {
 	return principal.UserID
 }
 
+// keyFolder is the folder the request's API key is limited to, or nil for a session or
+// a key that isn't limited. See keyfolder.go.
+func keyFolder(r *http.Request) *types.UUID {
+	principal, _ := httpx.PrincipalFrom(r.Context())
+	if principal.Key == nil {
+		return nil
+	}
+	return principal.Key.FolderID
+}
+
+// reachesFile answers for the handler when a limited key asks for a file outside its folder.
+func (h *Handler) reachesFile(w http.ResponseWriter, r *http.Request, id types.UUID) bool {
+	if err := h.service.KeyReachesFile(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	return true
+}
+
+// reachesFolder answers for the handler when a limited key asks for a folder outside its own.
+func (h *Handler) reachesFolder(w http.ResponseWriter, r *http.Request, id types.UUID) bool {
+	if err := h.service.KeyReachesFolder(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	return true
+}
+
+// place turns a folder a request named into one its key may use. False means it answered.
+func (h *Handler) place(w http.ResponseWriter, r *http.Request, folder **types.UUID) bool {
+	placed, err := h.service.KeyPlace(r.Context(), userID(r), keyFolder(r), *folder)
+	if err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	*folder = placed
+	return true
+}
+
 // ListFolder implements apigen.ServerInterface.
 func (h *Handler) ListFolder(w http.ResponseWriter, r *http.Request, params apigen.ListFolderParams) {
+	if !h.place(w, r, &params.FolderId) {
+		return
+	}
 	contents, err := h.service.List(r.Context(), userID(r), params.FolderId)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	path, ok := KeyPath(contents.Path, keyFolder(r))
+	if !ok {
+		h.fail(w, r, ErrFolderNotFound)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, apigen.FolderContents{
-		Path:        toAPIFolders(contents.Path),
+		Path:        toAPIFolders(path),
 		Folders:     toAPIFolders(contents.Folders),
 		Files:       toAPIFiles(contents.Files),
 		Encrypted:   contents.Encrypted,
@@ -147,6 +195,9 @@ func (h *Handler) ListFolder(w http.ResponseWriter, r *http.Request, params apig
 func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request, params apigen.UploadFileParams) {
 	if params.Name == nil {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidUpload, "An upload needs a file name.")
+		return
+	}
+	if !h.place(w, r, &params.FolderId) {
 		return
 	}
 	file, err := h.service.Upload(r.Context(), userID(r), UploadInput{
@@ -166,6 +217,9 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request, params apig
 
 // GetFile implements apigen.ServerInterface.
 func (h *Handler) GetFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesFile(w, r, id) {
+		return
+	}
 	file, err := h.service.Get(r.Context(), userID(r), id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -176,6 +230,9 @@ func (h *Handler) GetFile(w http.ResponseWriter, r *http.Request, id types.UUID)
 
 // DownloadFile implements apigen.ServerInterface.
 func (h *Handler) DownloadFile(w http.ResponseWriter, r *http.Request, id types.UUID, params apigen.DownloadFileParams) {
+	if !h.reachesFile(w, r, id) {
+		return
+	}
 	file, err := h.service.Get(r.Context(), userID(r), id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -239,6 +296,9 @@ var thumbnailTypes = map[string]bool{
 
 // GetThumbnail implements apigen.ServerInterface.
 func (h *Handler) GetThumbnail(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesFile(w, r, id) {
+		return
+	}
 	thumbnail, err := h.service.Thumbnail(r.Context(), userID(r), id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -312,7 +372,7 @@ func parseRange(header string, size int64) (*provider.ByteRange, bool) {
 // RenameFile implements apigen.ServerInterface.
 func (h *Handler) RenameFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
 	var body apigen.NameInput
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.reachesFile(w, r, id) {
 		return
 	}
 	file, err := h.service.RenameFile(r.Context(), userID(r), id, body.Name)
@@ -326,7 +386,7 @@ func (h *Handler) RenameFile(w http.ResponseWriter, r *http.Request, id types.UU
 // MoveFile implements apigen.ServerInterface.
 func (h *Handler) MoveFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
 	var body apigen.MoveFileInput
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.reachesFile(w, r, id) || !h.place(w, r, &body.FolderId) {
 		return
 	}
 	file, err := h.service.MoveFile(r.Context(), userID(r), id, body.FolderId)
@@ -339,6 +399,9 @@ func (h *Handler) MoveFile(w http.ResponseWriter, r *http.Request, id types.UUID
 
 // TrashFile implements apigen.ServerInterface.
 func (h *Handler) TrashFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesFile(w, r, id) {
+		return
+	}
 	h.noContent(w, r, h.service.TrashFile(r.Context(), userID(r), id, httpx.ClientIP(r.Context())))
 }
 
@@ -374,6 +437,10 @@ func (h *Handler) UnstarFile(w http.ResponseWriter, r *http.Request, id types.UU
 
 // RestoreFile implements apigen.ServerInterface.
 func (h *Handler) RestoreFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if err := h.service.KeyRestoresFile(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	h.noContent(w, r, h.service.RestoreFile(r.Context(), userID(r), id))
 }
 
@@ -385,7 +452,7 @@ func (h *Handler) DeleteFile(w http.ResponseWriter, r *http.Request, id types.UU
 // SetFolderEncryption implements apigen.ServerInterface.
 func (h *Handler) SetFolderEncryption(w http.ResponseWriter, r *http.Request, id types.UUID) {
 	var body apigen.FolderEncryption
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.reachesFolder(w, r, id) {
 		return
 	}
 	folder, err := h.service.SetFolderEncryption(r.Context(), userID(r), id, body.Encrypted, httpx.ClientIP(r.Context()))
@@ -427,7 +494,7 @@ func (h *Handler) SetFileKeepCopy(w http.ResponseWriter, r *http.Request, id typ
 // CreateFolder implements apigen.ServerInterface.
 func (h *Handler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 	var body apigen.FolderInput
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.place(w, r, &body.ParentId) {
 		return
 	}
 	folder, err := h.service.CreateFolder(r.Context(), userID(r), body.ParentId, body.Name)
@@ -441,7 +508,7 @@ func (h *Handler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 // RenameFolder implements apigen.ServerInterface.
 func (h *Handler) RenameFolder(w http.ResponseWriter, r *http.Request, id types.UUID) {
 	var body apigen.NameInput
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.reachesFolder(w, r, id) {
 		return
 	}
 	folder, err := h.service.RenameFolder(r.Context(), userID(r), id, body.Name)
@@ -455,7 +522,7 @@ func (h *Handler) RenameFolder(w http.ResponseWriter, r *http.Request, id types.
 // MoveFolder implements apigen.ServerInterface.
 func (h *Handler) MoveFolder(w http.ResponseWriter, r *http.Request, id types.UUID) {
 	var body apigen.MoveFolderInput
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.reachesFolder(w, r, id) || !h.place(w, r, &body.ParentId) {
 		return
 	}
 	folder, err := h.service.MoveFolder(r.Context(), userID(r), id, body.ParentId)
@@ -468,11 +535,18 @@ func (h *Handler) MoveFolder(w http.ResponseWriter, r *http.Request, id types.UU
 
 // TrashFolder implements apigen.ServerInterface.
 func (h *Handler) TrashFolder(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesFolder(w, r, id) {
+		return
+	}
 	h.noContent(w, r, h.service.TrashFolder(r.Context(), userID(r), id, httpx.ClientIP(r.Context())))
 }
 
 // RestoreFolder implements apigen.ServerInterface.
 func (h *Handler) RestoreFolder(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if err := h.service.KeyRestoresFolder(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	h.noContent(w, r, h.service.RestoreFolder(r.Context(), userID(r), id))
 }
 
@@ -484,6 +558,9 @@ func (h *Handler) DeleteFolder(w http.ResponseWriter, r *http.Request, id types.
 // ListTrash implements apigen.ServerInterface.
 func (h *Handler) ListTrash(w http.ResponseWriter, r *http.Request) {
 	trash, err := h.service.ListTrash(r.Context(), userID(r))
+	if err == nil {
+		trash, err = h.service.KeyListing(r.Context(), userID(r), keyFolder(r), trash)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -501,7 +578,10 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request, params apigen.S
 	if params.Sort != nil {
 		sort = *params.Sort
 	}
-	results, err := h.service.Search(r.Context(), userID(r), query, sort)
+	results, err := h.service.Search(r.Context(), userID(r), query, sort, keyFolder(r))
+	if err == nil {
+		results, err = h.service.KeyListing(r.Context(), userID(r), keyFolder(r), results)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -537,6 +617,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidMove, "A folder can't move into itself.")
 	case errors.Is(err, ErrNotInTrash):
 		httpx.WriteError(w, r, http.StatusConflict, codeNotInTrash, "Move this to the trash before deleting it.")
+	case errors.Is(err, ErrParentTrashed):
+		httpx.WriteError(w, r, http.StatusConflict, codeParentTrashed, "Restore the folder this was in first.")
 	case errors.Is(err, ErrFileTooLarge):
 		httpx.WriteError(w, r, http.StatusRequestEntityTooLarge, codeFileTooLarge, "This file is larger than this server allows.")
 	case errors.Is(err, ErrObjectMissing):

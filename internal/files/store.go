@@ -241,6 +241,15 @@ func (s *Store) FolderPathForOwner(ctx context.Context, userID, id uuid.UUID) ([
 	return path, nil
 }
 
+// FolderTreeForOwner returns a folder and every folder inside it, at any depth.
+func (s *Store) FolderTreeForOwner(ctx context.Context, userID, id uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := s.queries.ListFolderTreeForOwner(ctx, dbgen.ListFolderTreeForOwnerParams{UserID: userID, ID: id})
+	if err != nil {
+		return nil, fmt.Errorf("list folder tree: %w", err)
+	}
+	return ids, nil
+}
+
 // RenameFolderForOwner changes a folder's name.
 func (s *Store) RenameFolderForOwner(ctx context.Context, userID, id uuid.UUID, name string) (Folder, error) {
 	row, err := s.queries.RenameFolderForOwner(ctx, dbgen.RenameFolderForOwnerParams{UserID: userID, ID: id, Name: name})

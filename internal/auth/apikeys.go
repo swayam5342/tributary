@@ -24,6 +24,7 @@ const (
 	// to tell keys apart, and useless for guessing the 256 random bits behind it.
 	apiKeyVisibleChars = 12
 	maxAPIKeyNameRunes = 100
+	maxAPIKeyDays      = 3650
 )
 
 // Errors the handlers turn into stable API error codes.
@@ -34,38 +35,75 @@ var (
 
 // APIKey is a key as its owner sees it, without the secret.
 type APIKey struct {
-	ID         uuid.UUID
-	Name       string
-	Prefix     string
-	Scopes     []string
+	ID     uuid.UUID
+	Name   string
+	Prefix string
+	Scopes []string
+	// FolderID limits the key to one folder and what's inside it. Nil means everything.
+	FolderID   *uuid.UUID
+	FolderName *string
+	ExpiresAt  *time.Time
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 }
 
+// APIKeyInput is what a new key is made from.
+type APIKeyInput struct {
+	Name     string
+	Scopes   []string
+	FolderID *uuid.UUID
+	// ExpiresInDays is how long the key works. Nil means it never expires.
+	ExpiresInDays *int
+}
+
 // CreateAPIKey makes a key and returns its secret, which exists only in this
 // return value: the database keeps just its hash.
-func (s *Service) CreateAPIKey(ctx context.Context, userID uuid.UUID, rawName string, scopes []string, c Client) (APIKey, string, error) {
-	name, err := validateAPIKey(rawName, scopes)
+func (s *Service) CreateAPIKey(ctx context.Context, userID uuid.UUID, in APIKeyInput, c Client) (APIKey, string, error) {
+	name, err := validateAPIKey(in.Name, in.Scopes)
 	if err != nil {
 		return APIKey{}, "", err
 	}
+	var expires *time.Time
+	if in.ExpiresInDays != nil {
+		if *in.ExpiresInDays < 1 || *in.ExpiresInDays > maxAPIKeyDays {
+			return APIKey{}, "", ErrInvalidAPIKey
+		}
+		at := time.Now().AddDate(0, 0, *in.ExpiresInDays)
+		expires = &at
+	}
 	token := apiKeyTokenPrefix + newSecret()
-	unique := slices.Clone(scopes)
+	unique := slices.Clone(in.Scopes)
 	slices.Sort(unique)
 	unique = slices.Compact(unique)
 
 	var created APIKey
 	err = s.store.InTx(ctx, func(tx *Store) error {
+		var folderName *string
+		if in.FolderID != nil {
+			name, err := tx.LiveFolderName(ctx, userID, *in.FolderID)
+			if err != nil {
+				return err
+			}
+			folderName = &name
+		}
 		var err error
-		created, err = tx.CreateAPIKey(ctx, userID, name, hashToken(token), token[:apiKeyVisibleChars], unique)
+		created, err = tx.CreateAPIKey(ctx, userID, name, hashToken(token), token[:apiKeyVisibleChars], unique, in.FolderID, expires)
 		if err != nil {
 			return err
+		}
+		created.FolderName = folderName
+		metadata := map[string]any{"key_id": created.ID, "scopes": unique}
+		if in.FolderID != nil {
+			metadata["folder_id"] = *in.FolderID
+		}
+		if expires != nil {
+			metadata["expires_at"] = *expires
 		}
 		return tx.Audit().Record(ctx, audit.Event{
 			ActorID:  userID,
 			Action:   audit.ActionAPIKeyCreated,
 			IP:       c.IP,
-			Metadata: map[string]any{"key_id": created.ID, "scopes": unique},
+			Metadata: metadata,
 		})
 	})
 	if err != nil {
@@ -128,24 +166,60 @@ func (s *Service) ResolveAPIKey(ctx context.Context, token string) (httpx.Princi
 	}
 	return httpx.Principal{
 		UserID:             key.UserID,
-		Key:                &httpx.KeyAccess{ID: key.ID, Scopes: key.Scopes},
+		Key:                &httpx.KeyAccess{ID: key.ID, Scopes: key.Scopes, FolderID: key.FolderID},
 		MustChangePassword: key.MustChangePassword,
 	}, nil
 }
 
 // CreateAPIKey saves a key.
-func (s *Store) CreateAPIKey(ctx context.Context, userID uuid.UUID, name string, tokenHash []byte, prefix string, scopes []string) (APIKey, error) {
+func (s *Store) CreateAPIKey(ctx context.Context, userID uuid.UUID, name string, tokenHash []byte, prefix string, scopes []string, folderID *uuid.UUID, expires *time.Time) (APIKey, error) {
 	row, err := s.queries.CreateAPIKey(ctx, dbgen.CreateAPIKeyParams{
 		UserID:    userID,
 		Name:      name,
 		TokenHash: tokenHash,
 		Prefix:    prefix,
 		Scopes:    scopes,
+		FolderID:  nullUUID(folderID),
+		ExpiresAt: expires,
 	})
 	if err != nil {
 		return APIKey{}, fmt.Errorf("create api key: %w", err)
 	}
-	return toAPIKey(row), nil
+	return APIKey{
+		ID:        row.ID,
+		Name:      row.Name,
+		Prefix:    row.Prefix,
+		Scopes:    row.Scopes,
+		FolderID:  folderID,
+		ExpiresAt: row.ExpiresAt,
+		CreatedAt: row.CreatedAt,
+	}, nil
+}
+
+// LiveFolderName returns the name of a folder the user has that isn't in the trash.
+func (s *Store) LiveFolderName(ctx context.Context, userID, folderID uuid.UUID) (string, error) {
+	name, err := s.queries.GetLiveFolderNameForOwner(ctx, dbgen.GetLiveFolderNameForOwnerParams{UserID: userID, ID: folderID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrInvalidAPIKey
+	}
+	if err != nil {
+		return "", fmt.Errorf("find key folder: %w", err)
+	}
+	return name, nil
+}
+
+func nullUUID(id *uuid.UUID) uuid.NullUUID {
+	if id == nil {
+		return uuid.NullUUID{}
+	}
+	return uuid.NullUUID{UUID: *id, Valid: true}
+}
+
+func optionalUUID(id uuid.NullUUID) *uuid.UUID {
+	if !id.Valid {
+		return nil
+	}
+	return &id.UUID
 }
 
 // ListAPIKeysForUser returns a user's keys, newest first.
@@ -178,6 +252,7 @@ type liveKey struct {
 	ID                 uuid.UUID
 	UserID             uuid.UUID
 	Scopes             []string
+	FolderID           *uuid.UUID
 	LastUsedAt         *time.Time
 	MustChangePassword bool
 }
@@ -195,6 +270,7 @@ func (s *Store) APIKeyByTokenHash(ctx context.Context, tokenHash []byte) (liveKe
 		ID:                 row.ID,
 		UserID:             row.UserID,
 		Scopes:             row.Scopes,
+		FolderID:           optionalUUID(row.FolderID),
 		LastUsedAt:         row.LastUsedAt,
 		MustChangePassword: row.MustChangePassword,
 	}, nil
@@ -208,13 +284,19 @@ func (s *Store) TouchAPIKey(ctx context.Context, keyID uuid.UUID) error {
 	return nil
 }
 
-func toAPIKey(row dbgen.ApiKey) APIKey {
-	return APIKey{
+func toAPIKey(row dbgen.ListAPIKeysForUserRow) APIKey {
+	key := APIKey{
 		ID:         row.ID,
 		Name:       row.Name,
 		Prefix:     row.Prefix,
 		Scopes:     row.Scopes,
+		FolderID:   optionalUUID(row.FolderID),
+		ExpiresAt:  row.ExpiresAt,
 		CreatedAt:  row.CreatedAt,
 		LastUsedAt: row.LastUsedAt,
 	}
+	if row.FolderName.Valid {
+		key.FolderName = &row.FolderName.String
+	}
+	return key
 }

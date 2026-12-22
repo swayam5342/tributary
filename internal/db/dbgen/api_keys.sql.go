@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createAPIKey = `-- name: CreateAPIKey :one
-INSERT INTO api_keys (user_id, name, token_hash, prefix, scopes)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, user_id, name, token_hash, prefix, scopes, created_at, last_used_at
+INSERT INTO api_keys (user_id, name, token_hash, prefix, scopes, folder_id, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, name, token_hash, prefix, scopes, created_at, last_used_at, folder_id, expires_at, alerted_expiry_at
 `
 
 type CreateAPIKeyParams struct {
@@ -24,6 +25,8 @@ type CreateAPIKeyParams struct {
 	TokenHash []byte
 	Prefix    string
 	Scopes    []string
+	FolderID  uuid.NullUUID
+	ExpiresAt *time.Time
 }
 
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error) {
@@ -33,6 +36,8 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		arg.TokenHash,
 		arg.Prefix,
 		arg.Scopes,
+		arg.FolderID,
+		arg.ExpiresAt,
 	)
 	var i ApiKey
 	err := row.Scan(
@@ -44,6 +49,9 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		&i.Scopes,
 		&i.CreatedAt,
 		&i.LastUsedAt,
+		&i.FolderID,
+		&i.ExpiresAt,
+		&i.AlertedExpiryAt,
 	)
 	return i, err
 }
@@ -66,21 +74,24 @@ func (q *Queries) DeleteAPIKeyForUser(ctx context.Context, arg DeleteAPIKeyForUs
 }
 
 const getAPIKeyByTokenHash = `-- name: GetAPIKeyByTokenHash :one
-SELECT k.id, k.user_id, k.scopes, k.last_used_at, u.must_change_password
+SELECT k.id, k.user_id, k.scopes, k.folder_id, k.last_used_at, u.must_change_password
 FROM api_keys k
 JOIN users u ON u.id = k.user_id
 WHERE k.token_hash = $1
+  AND (k.expires_at IS NULL OR k.expires_at > now())
 `
 
 type GetAPIKeyByTokenHashRow struct {
 	ID                 uuid.UUID
 	UserID             uuid.UUID
 	Scopes             []string
+	FolderID           uuid.NullUUID
 	LastUsedAt         *time.Time
 	MustChangePassword bool
 }
 
 // The key is the credential, so this goes by hashed token.
+// An expired key is treated like a revoked one.
 func (q *Queries) GetAPIKeyByTokenHash(ctx context.Context, tokenHash []byte) (GetAPIKeyByTokenHashRow, error) {
 	row := q.db.QueryRow(ctx, getAPIKeyByTokenHash, tokenHash)
 	var i GetAPIKeyByTokenHashRow
@@ -88,35 +99,79 @@ func (q *Queries) GetAPIKeyByTokenHash(ctx context.Context, tokenHash []byte) (G
 		&i.ID,
 		&i.UserID,
 		&i.Scopes,
+		&i.FolderID,
 		&i.LastUsedAt,
 		&i.MustChangePassword,
 	)
 	return i, err
 }
 
-const listAPIKeysForUser = `-- name: ListAPIKeysForUser :many
-SELECT id, user_id, name, token_hash, prefix, scopes, created_at, last_used_at
-FROM api_keys
-WHERE user_id = $1
-ORDER BY created_at DESC, id
+const getLiveFolderNameForOwner = `-- name: GetLiveFolderNameForOwner :one
+WITH RECURSIVE path AS (
+    SELECT f.id, f.parent_id, f.trashed_at FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    -- UNION with no depth, so the whole chain is walked and a loop still ends it.
+    UNION
+    SELECT p.id, p.parent_id, p.trashed_at
+    FROM folders p
+    JOIN path ON p.id = path.parent_id
+    WHERE p.user_id = $1
+)
+SELECT f.name
+FROM folders f
+WHERE f.user_id = $1 AND f.id = $2
+  AND NOT EXISTS (SELECT 1 FROM path WHERE path.trashed_at IS NOT NULL)
 `
 
-func (q *Queries) ListAPIKeysForUser(ctx context.Context, userID uuid.UUID) ([]ApiKey, error) {
+type GetLiveFolderNameForOwnerParams struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+// A key can only be limited to a folder its owner has, and not one in the trash.
+func (q *Queries) GetLiveFolderNameForOwner(ctx context.Context, arg GetLiveFolderNameForOwnerParams) (string, error) {
+	row := q.db.QueryRow(ctx, getLiveFolderNameForOwner, arg.UserID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const listAPIKeysForUser = `-- name: ListAPIKeysForUser :many
+SELECT k.id, k.name, k.prefix, k.scopes, k.folder_id, f.name AS folder_name, k.expires_at, k.created_at, k.last_used_at
+FROM api_keys k
+LEFT JOIN folders f ON f.id = k.folder_id
+WHERE k.user_id = $1
+ORDER BY k.created_at DESC, k.id
+`
+
+type ListAPIKeysForUserRow struct {
+	ID         uuid.UUID
+	Name       string
+	Prefix     string
+	Scopes     []string
+	FolderID   uuid.NullUUID
+	FolderName pgtype.Text
+	ExpiresAt  *time.Time
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+}
+
+func (q *Queries) ListAPIKeysForUser(ctx context.Context, userID uuid.UUID) ([]ListAPIKeysForUserRow, error) {
 	rows, err := q.db.Query(ctx, listAPIKeysForUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ApiKey{}
+	items := []ListAPIKeysForUserRow{}
 	for rows.Next() {
-		var i ApiKey
+		var i ListAPIKeysForUserRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.UserID,
 			&i.Name,
-			&i.TokenHash,
 			&i.Prefix,
 			&i.Scopes,
+			&i.FolderID,
+			&i.FolderName,
+			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.LastUsedAt,
 		); err != nil {

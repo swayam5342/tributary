@@ -48,6 +48,7 @@ func newKeyRouter(t *testing.T, keys APIKeyResolver) http.Handler {
 		Admin:        apigen.Unimplemented{},
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
+		Alerts:       apigen.Unimplemented{},
 	})
 }
 

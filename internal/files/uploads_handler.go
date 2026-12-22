@@ -13,6 +13,9 @@ import (
 // ListUploads implements apigen.ServerInterface.
 func (h *Handler) ListUploads(w http.ResponseWriter, r *http.Request) {
 	sessions, err := h.service.ListUploads(r.Context(), userID(r))
+	if err == nil {
+		sessions, err = h.service.KeyUploads(r.Context(), userID(r), keyFolder(r), sessions)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -27,7 +30,7 @@ func (h *Handler) ListUploads(w http.ResponseWriter, r *http.Request) {
 // BeginUpload implements apigen.ServerInterface.
 func (h *Handler) BeginUpload(w http.ResponseWriter, r *http.Request) {
 	var body apigen.NewUpload
-	if !httpx.DecodeJSON(w, r, &body) {
+	if !httpx.DecodeJSON(w, r, &body) || !h.place(w, r, &body.FolderId) {
 		return
 	}
 	in := BeginUploadInput{
@@ -55,6 +58,9 @@ func (h *Handler) BeginUpload(w http.ResponseWriter, r *http.Request) {
 
 // GetUpload implements apigen.ServerInterface.
 func (h *Handler) GetUpload(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesUpload(w, r, id) {
+		return
+	}
 	session, err := h.service.UploadProgress(r.Context(), userID(r), id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -65,6 +71,9 @@ func (h *Handler) GetUpload(w http.ResponseWriter, r *http.Request, id types.UUI
 
 // CancelUpload implements apigen.ServerInterface.
 func (h *Handler) CancelUpload(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	if !h.reachesUpload(w, r, id) {
+		return
+	}
 	if err := h.service.CancelUpload(r.Context(), userID(r), id); err != nil {
 		h.fail(w, r, err)
 		return
@@ -82,6 +91,9 @@ func (h *Handler) PutUploadChunk(w http.ResponseWriter, r *http.Request, id type
 	offset, err := strconv.ParseInt(*params.Offset, 10, 64)
 	if err != nil {
 		h.fail(w, r, ErrInvalidChunk)
+		return
+	}
+	if !h.reachesUpload(w, r, id) {
 		return
 	}
 	session, err := h.service.PutUploadChunk(r.Context(), userID(r), id, offset, r.ContentLength, r.Body)
@@ -136,4 +148,13 @@ func (h *Handler) ImportPicked(w http.ResponseWriter, r *http.Request, id types.
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, apigen.ImportResult{Added: result.Added, Skipped: result.Skipped})
+}
+
+// reachesUpload answers for the handler when a limited key asks for an upload outside its folder.
+func (h *Handler) reachesUpload(w http.ResponseWriter, r *http.Request, id types.UUID) bool {
+	if err := h.service.KeyReachesUpload(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
+		return false
+	}
+	return true
 }

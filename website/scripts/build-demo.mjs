@@ -18,11 +18,15 @@ execFileSync("pnpm", ["exec", "vite", "build", "--base=/demo/", "--outDir", out,
 // The picker has no use here: it needs a real Google account.
 rmSync(join(out, "drive-picker.html"), { force: true });
 rmSync(join(out, "drive-picker.js"), { force: true });
+// Nor is it an app to install: the manifest would point at the website's own pages.
+for (const name of ["sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) {
+  rmSync(join(out, name), { force: true });
+}
 
 cpSync(join(site, "demo-api", "demo-api.js"), join(out, "demo-api.js"));
 
 const page = join(out, "index.html");
-const html = readFileSync(page, "utf8");
+const html = readFileSync(page, "utf8").replace(/\s*<link rel="(manifest|apple-touch-icon)"[^>]*>/g, "");
 if (!html.includes("<head>")) {
   throw new Error("no <head> in the built page");
 }

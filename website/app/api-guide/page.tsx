@@ -80,6 +80,7 @@ const ERRORS = [
   ["409", "no_storage", "No Google account is linked yet."],
   ["507", "storage_full", "No linked account has room. A file has to fit in one account, unless the admin has turned on splitting."],
   ["413", "file_too_large", "The file is over the limit the admin set."],
+  ["409", "parent_trashed", "A key limited to a folder can't restore something whose folder is in the trash. Restore that folder first."],
   ["409", "offset_mismatch", "A piece didn't start where the upload is. Ask for the upload and carry on from received."],
   ["410", "upload_expired", "The upload sat idle for too long. Start it again."],
   ["502", "provider_unavailable", "Google couldn't be reached. Try again."],
@@ -106,6 +107,7 @@ export default function ApiGuide() {
         <li>Sign in to your Tributary and open <b>Account</b>.</li>
         <li>Under <b>API keys</b>, name the key after what will use it.</li>
         <li>Choose its scopes: <code>files:read</code> to look, <code>files:write</code> to change things, <code>files:encryption</code> to turn a folder's encryption on or off. Give it only what it needs.</li>
+        <li>If it only needs one folder, choose <b>Limit to a folder</b>, and pick when it expires if it shouldn't last forever.</li>
         <li>Press <b>Create key</b> and copy it. It starts with <code>dxt_</code>, and it's shown once.</li>
       </ol>
       <p>Keep the key and your server's address in environment variables. The examples here expect these two:</p>
@@ -252,6 +254,14 @@ export default function ApiGuide() {
         </table>
       </div>
       <p>Everything else is closed to keys, and that includes anything new until it's added to this list.</p>
+      <h3>Keys limited to a folder</h3>
+      <p>
+        A key limited to a folder sees that folder as its top level. Listing with no <code>folder_id</code> lists the folder, uploading
+        with none puts files in it, and a folder's <code>path</code> starts below it. Anything outside it answers <code>404</code>, as if it
+        weren't there. The key can't rename, move or trash the folder itself, or change its encryption, and it stops working while the
+        folder is in the trash. Deleting the folder forever deletes the key.
+      </p>
+      <p>An expired key answers <code>401</code>, like a revoked one.</p>
       <h3>Only a signed-in person can</h3>
       <ul className="plain">
         <li>Delete anything permanently, or empty the trash.</li>
@@ -297,6 +307,7 @@ export default function ApiGuide() {
         <li>Use a key from a server or script, never from a web page. Anyone can read a page's code, and Tributary doesn't allow calls from other sites' pages.</li>
         <li>Make one key per job, so you can revoke one without touching the rest.</li>
         <li>Give each key the fewest scopes it needs. A key that only reads can't change anything.</li>
+        <li>Limit a key to the one folder it works in, and let keys for short jobs expire.</li>
         <li>Always use your server's <code>https://</code> address, so the key isn't sent in the clear.</li>
         <li>If a key leaks, revoke it under <b>Account</b>. It stops working straight away.</li>
       </ul>
