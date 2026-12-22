@@ -18,6 +18,9 @@ const ACTIONS: Record<string, string> = {
   "auth.password_changed": "Changed password",
   "auth.session_revoked": "Signed out a device",
   "auth.google_linked": "Linked Google sign-in",
+  "auth.two_factor_enabled": "Turned on two-factor sign-in",
+  "auth.two_factor_disabled": "Turned off two-factor sign-in",
+  "user.two_factor_reset": "Reset a user's two-factor sign-in",
   "user.registered": "Created the admin account",
   "user.created": "Added a user",
   "user.deleted": "Deleted a user",
@@ -32,6 +35,7 @@ const ACTIONS: Record<string, string> = {
   "storage.files_added": "Added files from Drive",
   "storage.files_transferred": "Moved files to another account",
   "storage.emptied": "Emptied a storage account",
+  "storage.routing_changed": "Changed where uploads go",
   "api_key.created": "Created an API key",
   "api_key.revoked": "Revoked an API key",
   "file.deleted": "Deleted a file forever",
@@ -40,6 +44,9 @@ const ACTIONS: Record<string, string> = {
   "file.unshared": "Removed a Google link",
   "file.share_expired": "A Google link expired",
   "folder.deleted": "Deleted a folder forever",
+  "folder.encryption_changed": "Changed a folder's encryption",
+  "alerts.changed": "Changed where alerts go",
+  "alerts.removed": "Turned off alerts",
 };
 
 function details(event: AuditEvent): string {

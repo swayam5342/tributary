@@ -405,10 +405,30 @@ export interface components {
       scopes: ("files:read" | "files:write" | "files:encryption")[];
       created_at: string;
       last_used_at: string | null;
+      /** The folder the key is limited to, or null for all files. */
+      folder_id: string | null;
+      folder_name: string | null;
+      /** When the key stops working, or null for never. */
+      expires_at: string | null;
     };
     APIKeyInput: {
       name: string;
       scopes: ("files:read" | "files:write" | "files:encryption")[];
+      /** Limits the key to this folder and what's inside it. */
+      folder_id?: string | null;
+      /** 1 to 3650. Null or missing never expires. */
+      expires_in_days?: number | null;
+    };
+    AlertKind: "ntfy" | "discord" | "json";
+    AlertSettings: {
+      configured: boolean;
+      kind?: components["schemas"]["AlertKind"];
+      /** The address's host. The address itself is never sent back. */
+      host?: string;
+    };
+    AlertInput: {
+      kind: components["schemas"]["AlertKind"];
+      url: string;
     };
     APIKeyCreated: {
       key: components["schemas"]["APIKey"];
@@ -548,6 +568,14 @@ export interface paths {
   };
   "/api/v1/auth/api-keys/{id}": {
     delete: PathOperation;
+  };
+  "/api/v1/alerts": {
+    get: Operation<{ 200: JsonBody<Schemas["AlertSettings"]> }>;
+    put: JsonOperation<Schemas["AlertInput"], { 200: JsonBody<Schemas["AlertSettings"]> }>;
+    delete: Operation<{ 204: NoContent }>;
+  };
+  "/api/v1/alerts/test": {
+    post: Operation<{ 204: NoContent }>;
   };
   "/api/v1/auth/google/link": {
     post: Operation<{ 200: JsonBody<Schemas["GoogleRedirect"]> }>;

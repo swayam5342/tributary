@@ -5,6 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Field, FormError } from "@/components/field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AlertsSection } from "@/features/alerts/alerts-section";
 
 import { describeDevice } from "../device";
 import { redirectMessage } from "../messages";
@@ -202,6 +203,9 @@ export function AccountPage({
         </Section>
         <Section title="API keys">
           <APIKeysSection />
+        </Section>
+        <Section title="Alerts">
+          <AlertsSection />
         </Section>
       </div>
     </div>
