@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -169,6 +170,32 @@ func TestLoadRejectsBadTrustedProxies(t *testing.T) {
 	_, err := Load(env(valid("DEXTRO_TRUSTED_PROXIES", "web")))
 	if err == nil || !strings.Contains(err.Error(), "DEXTRO_TRUSTED_PROXIES") {
 		t.Errorf("error = %v, want one naming DEXTRO_TRUSTED_PROXIES", err)
+	}
+}
+
+func TestLoadParsesAlertAllowedHosts(t *testing.T) {
+	cfg, err := Load(env(valid("DEXTRO_ALERT_ALLOWED_HOSTS", "ntfy.lan, NTFY.home.arpa,192.168.1.5, 10.0.0.0/8,::1")))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if want := []string{"ntfy.lan", "ntfy.home.arpa"}; !slices.Equal(cfg.AlertAllowedHosts, want) {
+		t.Errorf("AlertAllowedHosts = %v, want %v", cfg.AlertAllowedHosts, want)
+	}
+	var nets []string
+	for _, prefix := range cfg.AlertAllowedNets {
+		nets = append(nets, prefix.String())
+	}
+	if want := []string{"192.168.1.5/32", "10.0.0.0/8", "::1/128"}; !slices.Equal(nets, want) {
+		t.Errorf("AlertAllowedNets = %v, want %v", nets, want)
+	}
+}
+
+func TestLoadRejectsBadAlertAllowedHosts(t *testing.T) {
+	for _, value := range []string{"http://ntfy.lan", "ntfy lan", "10.0.0.0/99", "ntfy.lan/topic"} {
+		_, err := Load(env(valid("DEXTRO_ALERT_ALLOWED_HOSTS", value)))
+		if err == nil || !strings.Contains(err.Error(), "DEXTRO_ALERT_ALLOWED_HOSTS") {
+			t.Errorf("%q: error = %v, want one naming DEXTRO_ALERT_ALLOWED_HOSTS", value, err)
+		}
 	}
 }
 

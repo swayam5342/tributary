@@ -23,6 +23,7 @@ type api struct {
 	AdminHandlers
 	StorageHandlers
 	FilesHandlers
+	AlertsHandlers
 	db     Pinger
 	logger *slog.Logger
 }

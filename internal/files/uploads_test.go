@@ -896,6 +896,7 @@ func TestChunkedUploadHandlers(t *testing.T) {
 		Admin:        apigen.Unimplemented{},
 		Storage:      apigen.Unimplemented{},
 		Files:        NewHandler(f.service, logger),
+		Alerts:       apigen.Unimplemented{},
 	})
 	owner := f.user(t)
 	f.link(t, owner, "a@gmail.com", 100)

@@ -11,15 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AlertTarget struct {
+	UserID        uuid.UUID
+	Kind          string
+	UrlKeyID      string
+	UrlCiphertext []byte
+	Host          string
+	UpdatedAt     time.Time
+}
+
 type ApiKey struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Name       string
-	TokenHash  []byte
-	Prefix     string
-	Scopes     []string
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	Name            string
+	TokenHash       []byte
+	Prefix          string
+	Scopes          []string
+	CreatedAt       time.Time
+	LastUsedAt      *time.Time
+	FolderID        uuid.NullUUID
+	ExpiresAt       *time.Time
+	AlertedExpiryAt *time.Time
 }
 
 type AuditEvent struct {
@@ -83,6 +95,7 @@ type FileProblem struct {
 	Kind             string
 	ReportedChecksum pgtype.Text
 	FoundAt          time.Time
+	AlertedAt        *time.Time
 }
 
 type FileShare struct {
@@ -167,20 +180,23 @@ type Setting struct {
 }
 
 type StorageConnection struct {
-	ID               uuid.UUID
-	UserID           uuid.UUID
-	Provider         string
-	Name             string
-	Settings         []byte
-	SecretKeyID      string
-	SecretCiphertext []byte
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	CheckedAt        *time.Time
-	CheckOk          pgtype.Bool
-	UsedBytes        pgtype.Int8
-	FoldersSyncedAt  *time.Time
-	Draining         bool
+	ID                   uuid.UUID
+	UserID               uuid.UUID
+	Provider             string
+	Name                 string
+	Settings             []byte
+	SecretKeyID          string
+	SecretCiphertext     []byte
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	CheckedAt            *time.Time
+	CheckOk              pgtype.Bool
+	UsedBytes            pgtype.Int8
+	FoldersSyncedAt      *time.Time
+	Draining             bool
+	LimitBytes           pgtype.Int8
+	AlertedUnreachableAt *time.Time
+	AlertedFullAt        *time.Time
 }
 
 type StrayCopy struct {

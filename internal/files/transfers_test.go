@@ -1181,6 +1181,7 @@ func TestTransferHandlers(t *testing.T) {
 		Admin:        apigen.Unimplemented{},
 		Storage:      apigen.Unimplemented{},
 		Files:        NewHandler(f.service, logger),
+		Alerts:       apigen.Unimplemented{},
 	})
 	owner := f.user(t)
 	a := f.link(t, owner, "a@gmail.com", 1<<30)

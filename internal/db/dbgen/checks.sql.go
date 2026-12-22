@@ -87,7 +87,7 @@ func (q *Queries) DeleteFileProblemForOwner(ctx context.Context, arg DeleteFileP
 }
 
 const getFileProblemForOwner = `-- name: GetFileProblemForOwner :one
-SELECT id, user_id, file_id, connection_id, name, size, kind, reported_checksum, found_at FROM file_problems WHERE user_id = $1 AND id = $2
+SELECT id, user_id, file_id, connection_id, name, size, kind, reported_checksum, found_at, alerted_at FROM file_problems WHERE user_id = $1 AND id = $2
 `
 
 type GetFileProblemForOwnerParams struct {
@@ -108,6 +108,7 @@ func (q *Queries) GetFileProblemForOwner(ctx context.Context, arg GetFileProblem
 		&i.Kind,
 		&i.ReportedChecksum,
 		&i.FoundAt,
+		&i.AlertedAt,
 	)
 	return i, err
 }
@@ -221,7 +222,7 @@ func (q *Queries) ListDuplicateFilesForOwner(ctx context.Context, userID uuid.UU
 }
 
 const listFileProblemsForOwner = `-- name: ListFileProblemsForOwner :many
-SELECT id, user_id, file_id, connection_id, name, size, kind, reported_checksum, found_at
+SELECT id, user_id, file_id, connection_id, name, size, kind, reported_checksum, found_at, alerted_at
 FROM file_problems
 WHERE user_id = $1
 ORDER BY found_at DESC, id
@@ -247,6 +248,7 @@ func (q *Queries) ListFileProblemsForOwner(ctx context.Context, userID uuid.UUID
 			&i.Kind,
 			&i.ReportedChecksum,
 			&i.FoundAt,
+			&i.AlertedAt,
 		); err != nil {
 			return nil, err
 		}

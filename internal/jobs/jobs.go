@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/swayam5342/tributary/internal/admin"
+	"github.com/swayam5342/tributary/internal/alerts"
 	"github.com/swayam5342/tributary/internal/files"
 	"github.com/swayam5342/tributary/internal/storage"
 )
@@ -28,6 +29,7 @@ const (
 	KindFileTransfers  = "file_transfers"
 	KindShareExpiry    = "share_expiry"
 	KindFileCheck      = "file_check"
+	KindAlerts         = "alerts"
 )
 
 const (
@@ -53,6 +55,9 @@ const (
 	// that itself. It downloads, so a run can take a while on a slow connection.
 	fileCheckEvery   = time.Hour
 	fileCheckTimeout = time.Hour
+	// Like the file sync, so a file it finds missing is told within minutes. Finding
+	// nothing to say is a few small queries.
+	alertsEvery = 5 * time.Minute
 	// Its own queue, with one worker, so moves run one at a time and a long copy doesn't
 	// hold up the other jobs. Runs aren't kept unique, because a crashed one would then
 	// block the next until river rescued it. Runs that pile up behind a long one find
@@ -83,6 +88,11 @@ type Files interface {
 	CheckFiles(ctx context.Context, force bool) (files.CheckRun, error)
 }
 
+// Alerts is what the alerts job needs from the alerts feature.
+type Alerts interface {
+	SendAlerts(ctx context.Context) (alerts.Run, error)
+}
+
 // Runs remembers when each job last finished.
 type Runs interface {
 	RecordJobRun(ctx context.Context, name string, succeeded bool) error
@@ -96,6 +106,7 @@ type Deps struct {
 	Sessions Sessions
 	Uploads  Uploads
 	Files    Files
+	Alerts   Alerts
 	Runs     Runs
 }
 
@@ -134,6 +145,10 @@ type fileCheckArgs struct {
 }
 
 func (fileCheckArgs) Kind() string { return KindFileCheck }
+
+type alertsArgs struct{}
+
+func (alertsArgs) Kind() string { return KindAlerts }
 
 type quotaSyncWorker struct {
 	river.WorkerDefaults[quotaSyncArgs]
@@ -250,6 +265,24 @@ func (w *fileCheckWorker) Work(ctx context.Context, job *river.Job[fileCheckArgs
 	return finish(ctx, w.deps, KindFileCheck, err)
 }
 
+type alertsWorker struct {
+	river.WorkerDefaults[alertsArgs]
+	deps Deps
+}
+
+func (w *alertsWorker) Timeout(*river.Job[alertsArgs]) time.Duration {
+	return jobTimeout
+}
+
+func (w *alertsWorker) Work(ctx context.Context, _ *river.Job[alertsArgs]) error {
+	run, err := w.deps.Alerts.SendAlerts(ctx)
+	if run.Sent > 0 {
+		w.deps.Logger.InfoContext(ctx, "alerts sent", "sent", run.Sent)
+	}
+	logFailures(ctx, w.deps, "alert couldn't be sent", run.Failures)
+	return finish(ctx, w.deps, KindAlerts, err)
+}
+
 func logFailures(ctx context.Context, d Deps, message string, failures []error) {
 	for _, failure := range failures {
 		d.Logger.WarnContext(ctx, message, "error", failure)
@@ -303,6 +336,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 	river.AddWorker(workers, &fileTransfersWorker{deps: d})
 	river.AddWorker(workers, &shareExpiryWorker{deps: d})
 	river.AddWorker(workers, &fileCheckWorker{deps: d})
+	river.AddWorker(workers, &alertsWorker{deps: d})
 	client, err := river.NewClient(driver, &river.Config{
 		Logger: d.Logger,
 		Queues: map[string]river.QueueConfig{
@@ -318,6 +352,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 			every(shareExpiryEvery, shareExpiryArgs{}),
 			every(fileTransfersEvery, fileTransfersArgs{}),
 			every(fileCheckEvery, fileCheckArgs{}),
+			every(alertsEvery, alertsArgs{}),
 		},
 	})
 	if err != nil {
@@ -332,7 +367,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 // RunNow starts a job straight away, alongside its schedule. A job that's already running
 // runs twice, which every job here can take.
 func (r *Runner) RunNow(ctx context.Context, name string) error {
-	for _, args := range []river.JobArgs{quotaSyncArgs{}, sessionCleanupArgs{}, uploadCleanupArgs{}, fileSyncArgs{}, fileTransfersArgs{}, shareExpiryArgs{}, fileCheckArgs{Force: true}} {
+	for _, args := range []river.JobArgs{quotaSyncArgs{}, sessionCleanupArgs{}, uploadCleanupArgs{}, fileSyncArgs{}, fileTransfersArgs{}, shareExpiryArgs{}, fileCheckArgs{Force: true}, alertsArgs{}} {
 		if args.Kind() == name {
 			if _, err := r.client.Insert(ctx, args, &river.InsertOpts{MaxAttempts: maxAttempts}); err != nil {
 				return fmt.Errorf("start job %s: %w", name, err)

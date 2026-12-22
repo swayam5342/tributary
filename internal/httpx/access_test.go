@@ -52,6 +52,7 @@ func newAccessRouter(t *testing.T, sessions SessionResolver) http.Handler {
 		Admin:        apigen.Unimplemented{},
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
+		Alerts:       apigen.Unimplemented{},
 	})
 }
 

@@ -501,6 +501,45 @@ func (q *Queries) ListFolderPathForOwner(ctx context.Context, arg ListFolderPath
 	return items, nil
 }
 
+const listFolderTreeForOwner = `-- name: ListFolderTreeForOwner :many
+WITH RECURSIVE tree AS (
+    SELECT f.id, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    UNION ALL
+    SELECT c.id, tree.depth + 1
+    FROM folders c
+    JOIN tree ON c.parent_id = tree.id
+    WHERE c.user_id = $1 AND tree.depth < 1000
+)
+SELECT id FROM tree
+`
+
+type ListFolderTreeForOwnerParams struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+// A folder and everything inside it, at any depth, for what an API key limited to that
+// folder may see in a search or the trash.
+func (q *Queries) ListFolderTreeForOwner(ctx context.Context, arg ListFolderTreeForOwnerParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listFolderTreeForOwner, arg.UserID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFoldersInFolderForOwner = `-- name: ListFoldersInFolderForOwner :many
 SELECT id, user_id, parent_id, name, trashed_at, created_at, updated_at, encrypted, keep_copy
 FROM folders

@@ -179,6 +179,7 @@ func TestRunJob(t *testing.T) {
 		Admin:        NewHandler(NewService(store, fakeHealth{}, fakeJobs{&started}), logger),
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
+		Alerts:       apigen.Unimplemented{},
 	})
 	post := func(name string) int {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/"+name+"/run", nil)
@@ -233,6 +234,7 @@ func TestAuditHandler(t *testing.T) {
 		Admin:        NewHandler(NewService(store, fakeHealth{}, nil), logger),
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
+		Alerts:       apigen.Unimplemented{},
 	})
 	get := func(target string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, target, nil)

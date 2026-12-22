@@ -65,6 +65,7 @@ func TestSearchAndPool(t *testing.T) {
 				Sessions:     sessions{},
 				APIKeys:      keys{},
 				Files:        NewHandler(f.service, logger),
+				Alerts:       apigen.Unimplemented{},
 			})})
 		})
 	}

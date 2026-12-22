@@ -56,6 +56,27 @@ func (e APIKeyInputScopes) Valid() bool {
 	}
 }
 
+// Defines values for AlertKind.
+const (
+	Discord AlertKind = "discord"
+	Json    AlertKind = "json"
+	Ntfy    AlertKind = "ntfy"
+)
+
+// Valid indicates whether the value is a known member of the AlertKind enum.
+func (e AlertKind) Valid() bool {
+	switch e {
+	case Discord:
+		return true
+	case Json:
+		return true
+	case Ntfy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConnectionProvider.
 const (
 	GoogleDrive ConnectionProvider = "google_drive"
@@ -292,10 +313,17 @@ func (e DownloadFileParamsDisposition) Valid() bool {
 
 // APIKey defines model for APIKey.
 type APIKey struct {
-	CreatedAt  time.Time          `json:"created_at"`
-	Id         openapi_types.UUID `json:"id"`
-	LastUsedAt *time.Time         `json:"last_used_at"`
-	Name       string             `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt When the key stops working. Null means never.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+
+	// FolderId The folder the key is limited to. It reaches only what's inside, and treats the folder as its top level.
+	FolderId   *openapi_types.UUID `json:"folder_id,omitempty"`
+	FolderName *string             `json:"folder_name,omitempty"`
+	Id         openapi_types.UUID  `json:"id"`
+	LastUsedAt *time.Time          `json:"last_used_at"`
+	Name       string              `json:"name"`
 
 	// Prefix The start of the key, for telling keys apart.
 	Prefix string         `json:"prefix"`
@@ -315,8 +343,13 @@ type APIKeyCreated struct {
 
 // APIKeyInput defines model for APIKeyInput.
 type APIKeyInput struct {
-	Name   string              `json:"name"`
-	Scopes []APIKeyInputScopes `json:"scopes"`
+	// ExpiresInDays How many days the key works for. Left out, it never expires.
+	ExpiresInDays *int `json:"expires_in_days,omitempty"`
+
+	// FolderId Limit the key to this folder and what's inside it.
+	FolderId *openapi_types.UUID `json:"folder_id,omitempty"`
+	Name     string              `json:"name"`
+	Scopes   []APIKeyInputScopes `json:"scopes"`
 }
 
 // APIKeyInputScopes defines model for APIKeyInput.Scopes.
@@ -331,6 +364,29 @@ type AccountFiles struct {
 
 	// Files Files that can move, including any in the trash.
 	Files int `json:"files"`
+}
+
+// AlertInput defines model for AlertInput.
+type AlertInput struct {
+	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+	Kind AlertKind `json:"kind"`
+
+	// Url Where to send alerts, such as https://ntfy.sh/your-topic or a Discord webhook address.
+	Url string `json:"url"`
+}
+
+// AlertKind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+type AlertKind string
+
+// AlertSettings defines model for AlertSettings.
+type AlertSettings struct {
+	Configured bool `json:"configured"`
+
+	// Host The host alerts go to. The rest of the address is a secret and stays on the server.
+	Host *string `json:"host,omitempty"`
+
+	// Kind How alerts are sent: ntfy's publish format, a Discord webhook, or a JSON body with title, message and event for anything else.
+	Kind *AlertKind `json:"kind,omitempty"`
 }
 
 // AuditEvent defines model for AuditEvent.
@@ -1034,6 +1090,9 @@ type CreateUserJSONRequestBody = Credentials
 // ResetUserPasswordJSONRequestBody defines body for ResetUserPassword for application/json ContentType.
 type ResetUserPasswordJSONRequestBody = NewPassword
 
+// SetAlertsJSONRequestBody defines body for SetAlerts for application/json ContentType.
+type SetAlertsJSONRequestBody = AlertInput
+
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyInput
 
@@ -1126,6 +1185,18 @@ type ServerInterface interface {
 	// ResetUserTwoFactor Turn off someone's two-factor sign-in, when they've lost their authenticator
 	// (DELETE /api/v1/admin/users/{id}/two-factor)
 	ResetUserTwoFactor(w http.ResponseWriter, r *http.Request, id Id)
+	// DeleteAlerts Stop sending alerts
+	// (DELETE /api/v1/alerts)
+	DeleteAlerts(w http.ResponseWriter, r *http.Request)
+	// GetAlerts Where the signed-in user's alerts are sent
+	// (GET /api/v1/alerts)
+	GetAlerts(w http.ResponseWriter, r *http.Request)
+	// SetAlerts Send alerts to a service
+	// (PUT /api/v1/alerts)
+	SetAlerts(w http.ResponseWriter, r *http.Request)
+	// TestAlerts Send a test alert to the saved address
+	// (POST /api/v1/alerts/test)
+	TestAlerts(w http.ResponseWriter, r *http.Request)
 	// ListAPIKeys List the signed-in user's API keys
 	// (GET /api/v1/auth/api-keys)
 	ListAPIKeys(w http.ResponseWriter, r *http.Request)
@@ -1414,6 +1485,30 @@ func (_ Unimplemented) ResetUserPassword(w http.ResponseWriter, r *http.Request,
 // ResetUserTwoFactor Turn off someone's two-factor sign-in, when they've lost their authenticator
 // (DELETE /api/v1/admin/users/{id}/two-factor)
 func (_ Unimplemented) ResetUserTwoFactor(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAlerts Stop sending alerts
+// (DELETE /api/v1/alerts)
+func (_ Unimplemented) DeleteAlerts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAlerts Where the signed-in user's alerts are sent
+// (GET /api/v1/alerts)
+func (_ Unimplemented) GetAlerts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetAlerts Send alerts to a service
+// (PUT /api/v1/alerts)
+func (_ Unimplemented) SetAlerts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TestAlerts Send a test alert to the saved address
+// (POST /api/v1/alerts/test)
+func (_ Unimplemented) TestAlerts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2087,6 +2182,62 @@ func (siw *ServerInterfaceWrapper) ResetUserTwoFactor(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetUserTwoFactor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAlerts operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAlerts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAlerts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAlerts operation middleware
+func (siw *ServerInterfaceWrapper) GetAlerts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAlerts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetAlerts operation middleware
+func (siw *ServerInterfaceWrapper) SetAlerts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAlerts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TestAlerts operation middleware
+func (siw *ServerInterfaceWrapper) TestAlerts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TestAlerts(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3960,6 +4111,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/auth/api-keys/{id}", wrapper.RevokeAPIKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/alerts", wrapper.DeleteAlerts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/alerts", wrapper.GetAlerts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/alerts", wrapper.SetAlerts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/alerts/test", wrapper.TestAlerts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/files", wrapper.ListFolder)

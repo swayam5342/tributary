@@ -101,7 +101,8 @@ ORDER BY created_at, id;
 UPDATE storage_connections
 SET checked_at = now(),
     check_ok = sqlc.arg(check_ok)::boolean,
-    used_bytes = CASE WHEN sqlc.arg(check_ok)::boolean THEN sqlc.arg(used_bytes)::bigint ELSE used_bytes END
+    used_bytes = CASE WHEN sqlc.arg(check_ok)::boolean THEN sqlc.arg(used_bytes)::bigint ELSE used_bytes END,
+    limit_bytes = CASE WHEN sqlc.arg(check_ok)::boolean THEN sqlc.arg(limit_bytes)::bigint ELSE limit_bytes END
 WHERE id = sqlc.arg(id);
 
 -- Instance-wide on purpose: only the admin's status page calls this.

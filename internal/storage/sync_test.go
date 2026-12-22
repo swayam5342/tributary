@@ -58,6 +58,10 @@ func TestQuotaSync(t *testing.T) {
 		if health.Accounts != 2 || health.UsedBytes != 42 || len(health.Unreachable) != 0 {
 			t.Errorf("health = %+v", health)
 		}
+		// Alerts read the limit to tell when an account is nearly full.
+		if got := f.count(t, `SELECT count(*) FROM storage_connections WHERE limit_bytes = 100`); got != 2 {
+			t.Errorf("%d accounts have their limit saved, want 2", got)
+		}
 	})
 
 	t.Run("an unreachable account is reported with its owner, and others carry on", func(t *testing.T) {

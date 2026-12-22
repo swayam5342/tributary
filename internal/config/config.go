@@ -30,6 +30,10 @@ type Config struct {
 	EncryptionKeys map[string][]byte
 	// ActiveKeyID names the key new values are encrypted with.
 	ActiveKeyID string
+	// AlertAllowedHosts and AlertAllowedNets are on the server's own network but may
+	// still be sent alerts, such as a local ntfy. Everything else local is refused.
+	AlertAllowedHosts []string
+	AlertAllowedNets  []netip.Prefix
 }
 
 // GoogleEnabled reports whether Google sign-in is configured.
@@ -75,6 +79,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if err := validateGoogle(cfg.GoogleClientID, cfg.GoogleClientSecret); err != nil {
 		errs = append(errs, err)
+	}
+	if cfg.AlertAllowedHosts, cfg.AlertAllowedNets, err = parseAlertAllowedHosts(getenv("DEXTRO_ALERT_ALLOWED_HOSTS")); err != nil {
+		errs = append(errs, fmt.Errorf("DEXTRO_ALERT_ALLOWED_HOSTS %w", err))
 	}
 	if cfg.EncryptionKeys, cfg.ActiveKeyID, err = parseEncryptionKeys(getenv("DEXTRO_ENCRYPTION_KEYS"), getenv("DEXTRO_ENCRYPTION_KEY_ID")); err != nil {
 		errs = append(errs, err)
@@ -158,6 +165,29 @@ func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 		prefixes = append(prefixes, prefix)
 	}
 	return prefixes, nil
+}
+
+// parseAlertAllowedHosts reads a comma-separated list of host names, addresses and CIDR ranges.
+func parseAlertAllowedHosts(raw string) ([]string, []netip.Prefix, error) {
+	var hosts []string
+	var nets []netip.Prefix
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		switch {
+		case entry == "":
+		case strings.ContainsAny(entry, ":/") || strings.Trim(entry, "0123456789.") == "":
+			prefixes, err := parseTrustedProxies(entry)
+			if err != nil {
+				return nil, nil, fmt.Errorf("has an entry that is not a host, address or CIDR range: %q", entry)
+			}
+			nets = append(nets, prefixes...)
+		case strings.Trim(entry, "abcdefghijklmnopqrstuvwxyz0123456789.-") == "":
+			hosts = append(hosts, entry)
+		default:
+			return nil, nil, fmt.Errorf("has an entry that is not a host, address or CIDR range: %q", entry)
+		}
+	}
+	return hosts, nets, nil
 }
 
 func validateGoogle(clientID, clientSecret string) error {

@@ -256,3 +256,16 @@ SELECT coalesce(sum(size) FILTER (WHERE content_type LIKE 'image/%'), 0)::bigint
            OR content_type LIKE 'application/vnd.openxmlformats-officedocument.%'), 0)::bigint AS document_bytes
 FROM files
 WHERE user_id = $1;
+
+-- A folder and everything inside it, at any depth, for what an API key limited to that
+-- folder may see in a search or the trash.
+-- name: ListFolderTreeForOwner :many
+WITH RECURSIVE tree AS (
+    SELECT f.id, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    UNION ALL
+    SELECT c.id, tree.depth + 1
+    FROM folders c
+    JOIN tree ON c.parent_id = tree.id
+    WHERE c.user_id = $1 AND tree.depth < 1000
+)
+SELECT id FROM tree;

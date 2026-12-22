@@ -131,7 +131,8 @@ func TestRecentAndStarred(t *testing.T) {
 	router := httpx.NewRouter(httpx.Deps{
 		Logger: logger, DB: pool, PublicOrigin: testOrigin, Sessions: sessions{}, APIKeys: keys{},
 		Auth: apigen.Unimplemented{}, Admin: apigen.Unimplemented{}, Storage: apigen.Unimplemented{},
-		Files: NewHandler(f.service, logger),
+		Files:  NewHandler(f.service, logger),
+		Alerts: apigen.Unimplemented{},
 	})
 	call := func(method, target string, owner uuid.UUID) *httptest.ResponseRecorder {
 		t.Helper()

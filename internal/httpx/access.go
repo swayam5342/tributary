@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -70,6 +71,12 @@ var keyRoutes = map[string]string{
 	"PUT /api/v1/uploads/{id}/chunk":      ScopeFilesWrite,
 }
 
+// KeyRoutes lists the routes an API key can reach, as "METHOD /path", so a feature's tests
+// can prove each one honours what the key is limited to.
+func KeyRoutes() []string {
+	return slices.Sorted(maps.Keys(keyRoutes))
+}
+
 // passwordChangeRoutes are all that's left while someone has to replace a password
 // the admin chose. Everything else is refused, so a new route is covered by default.
 var passwordChangeRoutes = map[string]bool{
@@ -83,6 +90,9 @@ var passwordChangeRoutes = map[string]bool{
 type KeyAccess struct {
 	ID     uuid.UUID
 	Scopes []string
+	// FolderID limits the key to one folder and what's inside it. The files feature
+	// enforces it, because only it can tell what's inside a folder.
+	FolderID *uuid.UUID
 }
 
 // Principal is the user making a request. Key is set when the request came with

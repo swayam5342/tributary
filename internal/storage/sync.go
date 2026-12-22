@@ -84,7 +84,7 @@ func (s *Service) SyncQuotas(ctx context.Context) (SyncResult, error) {
 			// A shutdown cuts these calls off, which says nothing about the accounts. It
 			// cancels ctx, so this write fails too and nothing false is saved.
 			reached := checked.err == nil
-			if err := s.store.RecordConnectionCheck(ctx, checked.record.ID, reached, checked.quota.Used); err != nil {
+			if err := s.store.RecordConnectionCheck(ctx, checked.record.ID, reached, checked.quota); err != nil {
 				return result, err
 			}
 			result.Checked++
