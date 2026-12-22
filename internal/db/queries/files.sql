@@ -135,6 +135,11 @@ WITH RECURSIVE hidden AS (
     WHERE f.user_id = $1 AND strpos(lower(f.name), lower(sqlc.narg('in_folder')::text)) > 0
     UNION
     SELECT c.id FROM folders c JOIN inside ON c.parent_id = inside.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder searches only inside it, before the limit cuts the list.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = sqlc.narg('within')::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
 )
 SELECT files.*
 FROM files
@@ -154,6 +159,7 @@ WHERE files.user_id = $1
       WHERE c.user_id = $1 AND strpos(lower(c.name), lower(sqlc.narg('account')::text)) > 0
   ))
   AND (sqlc.narg('in_folder')::text IS NULL OR files.folder_id IN (SELECT id FROM inside))
+  AND (sqlc.narg('within')::uuid IS NULL OR files.folder_id IN (SELECT id FROM within))
   AND (NOT sqlc.arg('starred')::boolean OR files.starred_at IS NOT NULL)
   AND (NOT sqlc.arg('encrypted')::boolean OR files.encrypted)
   AND (NOT sqlc.arg('shared')::boolean OR EXISTS (SELECT 1 FROM file_shares s WHERE s.file_id = files.id))
@@ -172,11 +178,18 @@ WITH RECURSIVE hidden AS (
     SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.trashed_at IS NOT NULL
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder searches only inside it, before the limit cuts the list.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = sqlc.narg('within')::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
 )
 SELECT folders.*
 FROM folders
 WHERE folders.user_id = $1
   AND folders.id NOT IN (SELECT id FROM hidden)
+  AND (sqlc.narg('within')::uuid IS NULL
+       OR (folders.id IN (SELECT id FROM within) AND folders.id <> sqlc.narg('within')::uuid))
   AND NOT EXISTS (SELECT 1 FROM unnest(sqlc.arg('words')::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) = 0)
   AND NOT EXISTS (SELECT 1 FROM unnest(sqlc.arg('without')::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) > 0)
 ORDER BY lower(folders.name), folders.id
@@ -261,11 +274,9 @@ WHERE user_id = $1;
 -- folder may see in a search or the trash.
 -- name: ListFolderTreeForOwner :many
 WITH RECURSIVE tree AS (
-    SELECT f.id, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
-    UNION ALL
-    SELECT c.id, tree.depth + 1
-    FROM folders c
-    JOIN tree ON c.parent_id = tree.id
-    WHERE c.user_id = $1 AND tree.depth < 1000
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    -- UNION rather than UNION ALL, so a loop in the tree ends the walk.
+    UNION
+    SELECT c.id FROM folders c JOIN tree ON c.parent_id = tree.id WHERE c.user_id = $1
 )
 SELECT id FROM tree;

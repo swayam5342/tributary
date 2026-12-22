@@ -24,6 +24,7 @@ const (
 	codeInvalidUpload       = "invalid_upload"
 	codeInvalidName         = "invalid_name"
 	codeInvalidMove         = "invalid_move"
+	codeParentTrashed       = "parent_trashed"
 	codeNotInTrash          = "not_in_trash"
 	codeFileTooLarge        = "file_too_large"
 	codeConnectionNotFound  = "connection_not_found"
@@ -175,8 +176,13 @@ func (h *Handler) ListFolder(w http.ResponseWriter, r *http.Request, params apig
 		h.fail(w, r, err)
 		return
 	}
+	path, ok := KeyPath(contents.Path, keyFolder(r))
+	if !ok {
+		h.fail(w, r, ErrFolderNotFound)
+		return
+	}
 	httpx.WriteJSON(w, http.StatusOK, apigen.FolderContents{
-		Path:        toAPIFolders(KeyPath(contents.Path, keyFolder(r))),
+		Path:        toAPIFolders(path),
 		Folders:     toAPIFolders(contents.Folders),
 		Files:       toAPIFiles(contents.Files),
 		Encrypted:   contents.Encrypted,
@@ -431,7 +437,8 @@ func (h *Handler) UnstarFile(w http.ResponseWriter, r *http.Request, id types.UU
 
 // RestoreFile implements apigen.ServerInterface.
 func (h *Handler) RestoreFile(w http.ResponseWriter, r *http.Request, id types.UUID) {
-	if !h.reachesFile(w, r, id) {
+	if err := h.service.KeyRestoresFile(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
 		return
 	}
 	h.noContent(w, r, h.service.RestoreFile(r.Context(), userID(r), id))
@@ -536,7 +543,8 @@ func (h *Handler) TrashFolder(w http.ResponseWriter, r *http.Request, id types.U
 
 // RestoreFolder implements apigen.ServerInterface.
 func (h *Handler) RestoreFolder(w http.ResponseWriter, r *http.Request, id types.UUID) {
-	if !h.reachesFolder(w, r, id) {
+	if err := h.service.KeyRestoresFolder(r.Context(), userID(r), keyFolder(r), id); err != nil {
+		h.fail(w, r, err)
 		return
 	}
 	h.noContent(w, r, h.service.RestoreFolder(r.Context(), userID(r), id))
@@ -570,7 +578,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request, params apigen.S
 	if params.Sort != nil {
 		sort = *params.Sort
 	}
-	results, err := h.service.Search(r.Context(), userID(r), query, sort)
+	results, err := h.service.Search(r.Context(), userID(r), query, sort, keyFolder(r))
 	if err == nil {
 		results, err = h.service.KeyListing(r.Context(), userID(r), keyFolder(r), results)
 	}
@@ -609,6 +617,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidMove, "A folder can't move into itself.")
 	case errors.Is(err, ErrNotInTrash):
 		httpx.WriteError(w, r, http.StatusConflict, codeNotInTrash, "Move this to the trash before deleting it.")
+	case errors.Is(err, ErrParentTrashed):
+		httpx.WriteError(w, r, http.StatusConflict, codeParentTrashed, "Restore the folder this was in first.")
 	case errors.Is(err, ErrFileTooLarge):
 		httpx.WriteError(w, r, http.StatusRequestEntityTooLarge, codeFileTooLarge, "This file is larger than this server allows.")
 	case errors.Is(err, ErrObjectMissing):

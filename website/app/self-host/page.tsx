@@ -214,9 +214,11 @@ export default function SelfHost() {
         through the browser's own push service, encrypted so only that device can read them, and need nothing set up on your server.
       </p>
       <p>
-        Your server refuses to send to addresses on its own network, so an alert address can't be used to reach things that aren't public.
-        To use a ntfy of your own, add <code>ALERT_ALLOWED_HOSTS</code> to <code>.env</code> with its host name, address or range, separated
-        by commas. Those can use <code>http://</code> too.
+        Your server refuses to send to private, loopback and other local addresses, checked after the name is looked up, so an alert
+        address can't be pointed at things on its own network. It doesn't know your firewall, though: a service with a public address
+        that only your network can reach isn't caught. To use a ntfy of your own, add <code>ALERT_ALLOWED_HOSTS</code> to{" "}
+        <code>.env</code> with its host name, address or range, separated by commas, then run <code>docker compose up -d</code> again
+        so the server sees it. Those can use <code>http://</code> too.
       </p>
     </section>
 

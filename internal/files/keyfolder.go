@@ -63,7 +63,8 @@ func (s *Service) KeyReachesFile(ctx context.Context, userID uuid.UUID, root *uu
 	return nil
 }
 
-// KeyReachesUpload says whether a limited key may carry on with an unfinished upload.
+// KeyReachesUpload says whether a limited key may carry on with an unfinished upload, or
+// see a finished one, whose file may have moved since.
 func (s *Service) KeyReachesUpload(ctx context.Context, userID uuid.UUID, root *uuid.UUID, id uuid.UUID) error {
 	if root == nil {
 		return nil
@@ -71,6 +72,14 @@ func (s *Service) KeyReachesUpload(ctx context.Context, userID uuid.UUID, root *
 	record, err := s.store.UploadSessionForOwner(ctx, userID, id)
 	if err != nil {
 		return err
+	}
+	if record.File != nil {
+		if err := s.KeyReachesFile(ctx, userID, root, record.File.ID); errors.Is(err, ErrFileNotFound) {
+			return ErrUploadNotFound
+		} else if err != nil {
+			return err
+		}
+		return nil
 	}
 	if record.FolderID == nil {
 		return ErrUploadNotFound
@@ -111,13 +120,52 @@ func (s *Service) KeyUploads(ctx context.Context, userID uuid.UUID, root *uuid.U
 }
 
 // KeyPath cuts a folder's path down to what's below a limited key's folder, which is its
-// top level.
-func KeyPath(path []Folder, root *uuid.UUID) []Folder {
+// top level. False means the folder isn't inside it any more, because it moved after the
+// key was checked, and the whole answer has to be refused.
+func KeyPath(path []Folder, root *uuid.UUID) ([]Folder, bool) {
 	if root == nil {
-		return path
+		return path, true
 	}
 	i := slices.IndexFunc(path, func(f Folder) bool { return f.ID == *root })
-	return path[i+1:]
+	if i < 0 {
+		return nil, false
+	}
+	return path[i+1:], true
+}
+
+// KeyRestoresFile says whether a limited key may restore a file. A restore whose folder
+// is in the trash goes to the account's top level, outside the key's folder, so the key
+// has to restore that folder first.
+func (s *Service) KeyRestoresFile(ctx context.Context, userID uuid.UUID, root *uuid.UUID, id uuid.UUID) error {
+	if err := s.KeyReachesFile(ctx, userID, root, id); err != nil || root == nil {
+		return err
+	}
+	record, err := s.store.FileForOwner(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	return s.keyParentLive(ctx, userID, record.FolderID)
+}
+
+// KeyRestoresFolder is KeyRestoresFile for a folder.
+func (s *Service) KeyRestoresFolder(ctx context.Context, userID uuid.UUID, root *uuid.UUID, id uuid.UUID) error {
+	if err := s.KeyReachesFolder(ctx, userID, root, id); err != nil || root == nil {
+		return err
+	}
+	folder, err := s.store.FolderForOwner(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	return s.keyParentLive(ctx, userID, folder.ParentID)
+}
+
+func (s *Service) keyParentLive(ctx context.Context, userID uuid.UUID, parent *uuid.UUID) error {
+	if _, err := requireLiveFolder(ctx, s.store, userID, parent); errors.Is(err, ErrFolderNotFound) {
+		return ErrParentTrashed
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 // insideKeyFolder says whether folder id is root or inside it, with root and the folders
@@ -128,7 +176,8 @@ func (s *Service) insideKeyFolder(ctx context.Context, userID, root, id uuid.UUI
 		return err
 	}
 	i := slices.IndexFunc(path, func(f Folder) bool { return f.ID == root })
-	if i < 0 || slices.ContainsFunc(path[:i+1], func(f Folder) bool { return f.TrashedAt != nil }) {
+	// A path whose top still has a parent was cut short, so a trashed folder above may be missing.
+	if i < 0 || path[0].ParentID != nil || slices.ContainsFunc(path[:i+1], func(f Folder) bool { return f.TrashedAt != nil }) {
 		return ErrFolderNotFound
 	}
 	return nil

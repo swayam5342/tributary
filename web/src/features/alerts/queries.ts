@@ -25,7 +25,11 @@ export function useSetAlerts() {
       }
       return data;
     },
-    onSuccess: (data) => queryClient.setQueryData(alertsQuery.queryKey, data),
+    // A load that started before this would otherwise land after it with the old settings.
+    onSuccess: async (data) => {
+      await queryClient.cancelQueries({ queryKey: alertsQuery.queryKey, exact: true });
+      queryClient.setQueryData(alertsQuery.queryKey, data);
+    },
   });
 }
 
@@ -38,7 +42,10 @@ export function useRemoveAlerts() {
         throw toApiError(error);
       }
     },
-    onSuccess: () => queryClient.setQueryData(alertsQuery.queryKey, { configured: false }),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: alertsQuery.queryKey, exact: true });
+      queryClient.setQueryData(alertsQuery.queryKey, { configured: false });
+    },
   });
 }
 

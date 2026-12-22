@@ -120,12 +120,22 @@ func TestSendFormats(t *testing.T) {
 		if err := NewSender(nil, local).Send(context.Background(), KindDiscord, srv.URL+"/api/webhooks/1/x", m); err != nil {
 			t.Fatalf("Send: %v", err)
 		}
-		var body struct{ Content string }
-		if err := json.Unmarshal(got.all()[0].body, &body); err != nil {
+		var body struct {
+			Content         string
+			AllowedMentions struct{ Parse []string } `json:"allowed_mentions"`
+		}
+		c := got.all()[0]
+		if err := json.Unmarshal(c.body, &body); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
 		if body.Content != "**"+m.Title+"**\n"+m.Text {
 			t.Errorf("content = %q", body.Content)
+		}
+		if body.AllowedMentions.Parse == nil || len(body.AllowedMentions.Parse) != 0 {
+			t.Errorf("allowed_mentions = %s, want no mentions parsed", c.body)
+		}
+		if c.query != "wait=true" {
+			t.Errorf("query = %q, want wait=true", c.query)
 		}
 	})
 	t.Run("json", func(t *testing.T) {

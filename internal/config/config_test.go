@@ -174,7 +174,7 @@ func TestLoadRejectsBadTrustedProxies(t *testing.T) {
 }
 
 func TestLoadParsesAlertAllowedHosts(t *testing.T) {
-	cfg, err := Load(env(valid("DEXTRO_ALERT_ALLOWED_HOSTS", "ntfy.lan, NTFY.home.arpa,192.168.1.5, 10.0.0.0/8,::1")))
+	cfg, err := Load(env(valid("DEXTRO_ALERT_ALLOWED_HOSTS", "ntfy.lan, NTFY.home.arpa,192.168.1.5, 10.0.0.0/8,::1,::ffff:127.0.0.1,::ffff:172.16.0.0/108")))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -185,7 +185,8 @@ func TestLoadParsesAlertAllowedHosts(t *testing.T) {
 	for _, prefix := range cfg.AlertAllowedNets {
 		nets = append(nets, prefix.String())
 	}
-	if want := []string{"192.168.1.5/32", "10.0.0.0/8", "::1/128"}; !slices.Equal(nets, want) {
+	// IPv4 written as IPv6 is kept as IPv4, so it matches.
+	if want := []string{"192.168.1.5/32", "10.0.0.0/8", "::1/128", "127.0.0.1/32", "172.16.0.0/12"}; !slices.Equal(nets, want) {
 		t.Errorf("AlertAllowedNets = %v, want %v", nets, want)
 	}
 }

@@ -190,6 +190,8 @@ func TestHandlers(t *testing.T) {
 		{"a key limited to a folder reaches nothing outside it", testKeyFolderBoundary},
 		{"a key limited to a folder works inside it, as its top level", testKeyFolderInside},
 		{"a key's folder in the trash stops the key", testKeyFolderTrashed},
+		{"a key's folder holds at its edges", testKeyFolderEdges},
+		{"a key's folder deep under the trash stops the key", testKeyFolderDeep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

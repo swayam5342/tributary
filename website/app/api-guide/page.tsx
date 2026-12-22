@@ -80,6 +80,7 @@ const ERRORS = [
   ["409", "no_storage", "No Google account is linked yet."],
   ["507", "storage_full", "No linked account has room. A file has to fit in one account, unless the admin has turned on splitting."],
   ["413", "file_too_large", "The file is over the limit the admin set."],
+  ["409", "parent_trashed", "A key limited to a folder can't restore something whose folder is in the trash. Restore that folder first."],
   ["409", "offset_mismatch", "A piece didn't start where the upload is. Ask for the upload and carry on from received."],
   ["410", "upload_expired", "The upload sat idle for too long. Start it again."],
   ["502", "provider_unavailable", "Google couldn't be reached. Try again."],

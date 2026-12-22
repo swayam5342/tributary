@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/swayam5342/tributary/internal/admin"
+	"github.com/swayam5342/tributary/internal/alerts"
 	"github.com/swayam5342/tributary/internal/db"
 	"github.com/swayam5342/tributary/internal/db/dbtest"
 	"github.com/swayam5342/tributary/internal/files"
@@ -38,6 +39,13 @@ type fakeUploads struct{ calls atomic.Int32 }
 func (f *fakeUploads) CleanupUploads(context.Context) (int, error) {
 	f.calls.Add(1)
 	return 0, nil
+}
+
+type fakeAlerts struct{ calls atomic.Int32 }
+
+func (f *fakeAlerts) SendAlerts(context.Context) (alerts.Run, error) {
+	f.calls.Add(1)
+	return alerts.Run{}, nil
 }
 
 type fakeFiles struct {
@@ -77,6 +85,7 @@ func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
 	sessions := &fakeSessions{}
 	uploads := &fakeUploads{}
 	synced := &fakeFiles{}
+	sent := &fakeAlerts{}
 	runner, err := Start(ctx, Deps{
 		Pool:     pool,
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -84,6 +93,7 @@ func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
 		Sessions: sessions,
 		Uploads:  uploads,
 		Files:    synced,
+		Alerts:   sent,
 		Runs:     store,
 	})
 	if err != nil {
@@ -103,7 +113,11 @@ func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListJobRuns: %v", err)
 		}
-		if len(runs) == 7 {
+		if len(runs) == 8 {
+			if runs[0].Name != KindAlerts || !runs[0].Succeeded || sent.calls.Load() == 0 {
+				t.Errorf("alerts = %+v, called %d times", runs[0], sent.calls.Load())
+			}
+			runs = runs[1:]
 			if runs[0].Name != KindFileCheck || !runs[0].Succeeded {
 				t.Errorf("file check = %+v", runs[0])
 			}

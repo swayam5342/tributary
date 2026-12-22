@@ -449,6 +449,7 @@ const recordConnectionCheck = `-- name: RecordConnectionCheck :exec
 UPDATE storage_connections
 SET checked_at = now(),
     check_ok = $1::boolean,
+    alerted_unreachable_at = CASE WHEN $1::boolean THEN NULL ELSE alerted_unreachable_at END,
     used_bytes = CASE WHEN $1::boolean THEN $2::bigint ELSE used_bytes END,
     limit_bytes = CASE WHEN $1::boolean THEN $3::bigint ELSE limit_bytes END
 WHERE id = $4
@@ -461,7 +462,9 @@ type RecordConnectionCheckParams struct {
 	ID         uuid.UUID
 }
 
-// A failed check keeps the last known usage, which is better than nothing.
+// A failed check keeps the last known usage, which is better than nothing. One that
+// works clears the outage's alert mark, so another outage is announced even if the
+// alerts job never saw this recovery.
 func (q *Queries) RecordConnectionCheck(ctx context.Context, arg RecordConnectionCheckParams) error {
 	_, err := q.db.Exec(ctx, recordConnectionCheck,
 		arg.CheckOk,

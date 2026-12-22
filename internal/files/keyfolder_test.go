@@ -240,3 +240,64 @@ func testKeyFolderTrashed(t *testing.T, s *server) {
 		t.Errorf("upload: status = %d, want 404", rec.Code)
 	}
 }
+
+func testKeyFolderEdges(t *testing.T, s *server) {
+	k := newKeyFolderCase(t, s)
+	file := "/api/v1/files/" + k.insideFile.Id.String()
+	folder := "/api/v1/folders/" + k.inside.Id.String()
+
+	// A restore whose folder is trashed would land at the account's top level, outside.
+	wantStatus(t, k.limited(http.MethodPost, file+"/trash", nil), http.StatusNoContent)
+	wantStatus(t, k.limited(http.MethodPost, folder+"/trash", nil), http.StatusNoContent)
+	wantStatus(t, k.limited(http.MethodPost, file+"/restore", nil), http.StatusConflict)
+	wantStatus(t, k.limited(http.MethodPost, folder+"/restore", nil), http.StatusNoContent)
+	wantStatus(t, k.limited(http.MethodPost, file+"/restore", nil), http.StatusNoContent)
+	if got := decode[apigen.File](t, k.c.json(http.MethodGet, file, nil)); got.FolderId == nil || *got.FolderId != k.inside.Id {
+		t.Errorf("restored into %v, want the folder it was in", got.FolderId)
+	}
+
+	// A finished upload answers for its file where that file is now.
+	finished := uuid.New()
+	_, err := s.pool.Exec(s.ctx, `INSERT INTO upload_sessions (id, user_id, connection_id, folder_id, name, content_type, size, file_id)
+		VALUES ($1, $2, $3, $4, 'out.txt', 'text/plain', 5, $5)`, finished, k.c.a.id, k.c.a.connection, k.inside.Id, k.outsideFile.Id)
+	if err != nil {
+		t.Fatalf("insert upload: %v", err)
+	}
+	if rec := k.limited(http.MethodGet, "/api/v1/uploads/"+finished.String(), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a finished upload whose file is outside: status = %d, want 404; body %s", rec.Code, rec.Body)
+	}
+
+	// Search is limited to the key's folder before the result limits apply.
+	if _, err := s.pool.Exec(s.ctx, `INSERT INTO folders (user_id, name) SELECT $1, 'a-match-' || g FROM generate_series(1, 101) g`, k.c.a.id); err != nil {
+		t.Fatalf("insert folders: %v", err)
+	}
+	match := k.c.folder("match inside", &k.root)
+	results := decode[apigen.SearchResults](t, k.limited(http.MethodGet, "/api/v1/search?q=match", nil))
+	if len(results.Folders) != 1 || results.Folders[0].Id != match.Id {
+		t.Errorf("search found %d folders, want only the one inside", len(results.Folders))
+	}
+}
+
+// A key's folder more than 1000 levels below a trashed one is still in the trash.
+func testKeyFolderDeep(t *testing.T, s *server) {
+	c := s.client(t)
+	var deepest uuid.UUID
+	_, err := s.pool.Exec(s.ctx, `DO $$
+		DECLARE parent uuid;
+		BEGIN
+			INSERT INTO folders (user_id, name, trashed_at) VALUES ('`+c.a.id.String()+`', 'top', now()) RETURNING id INTO parent;
+			FOR i IN 1..1001 LOOP
+				INSERT INTO folders (user_id, parent_id, name) VALUES ('`+c.a.id.String()+`', parent, 'level ' || i) RETURNING id INTO parent;
+			END LOOP;
+		END $$`)
+	if err != nil {
+		t.Fatalf("make the chain: %v", err)
+	}
+	if err := s.pool.QueryRow(s.ctx, `SELECT id FROM folders WHERE user_id = $1 AND name = 'level 1001'`, c.a.id).Scan(&deepest); err != nil {
+		t.Fatal(err)
+	}
+	scopes := httpx.ScopeFilesRead + "@" + deepest.String()
+	if rec := c.keyRequest(http.MethodGet, "/api/v1/files", scopes, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404 under a trashed folder however deep", rec.Code)
+	}
+}

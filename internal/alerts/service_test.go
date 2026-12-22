@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/swayam5342/tributary/internal/db"
+	"github.com/swayam5342/tributary/internal/db/dbgen"
 	"github.com/swayam5342/tributary/internal/db/dbtest"
 	"github.com/swayam5342/tributary/internal/httpx"
 	"github.com/swayam5342/tributary/internal/httpx/apigen"
@@ -212,6 +213,16 @@ func testAnnouncedOnce(t *testing.T, f *fixture) {
 	f.exec(t, `UPDATE storage_connections SET check_ok = false WHERE id = $1`, account)
 	if n := f.run(t); n != 1 {
 		t.Errorf("run after it broke again sent %d, want 1", n)
+	}
+	// Two quota syncs between runs, one working and one not, still announce it again.
+	queries := dbgen.New(f.pool)
+	for _, ok := range []bool{true, false} {
+		if err := queries.RecordConnectionCheck(f.ctx, dbgen.RecordConnectionCheckParams{ID: account, CheckOk: ok}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.run(t); n != 1 {
+		t.Errorf("run after a recovery it didn't see sent %d, want 1", n)
 	}
 }
 

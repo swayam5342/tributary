@@ -154,7 +154,10 @@ func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 		if entry == "" {
 			continue
 		}
+		// An IPv4 address written as IPv6 (::ffff:a.b.c.d) is kept as IPv4, the form
+		// addresses are compared in, or it would never match.
 		if addr, err := netip.ParseAddr(entry); err == nil {
+			addr = addr.Unmap()
 			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
 			continue
 		}
@@ -162,7 +165,10 @@ func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("has an entry that is not an address or CIDR range: %q", entry)
 		}
-		prefixes = append(prefixes, prefix)
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes, nil
 }

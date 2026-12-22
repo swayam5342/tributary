@@ -74,6 +74,7 @@ export function AlertsSection() {
             <Button
               variant="outline"
               size="sm"
+              disabled={remove.isPending}
               onClick={() => {
                 setKind(data.kind ?? "ntfy");
                 setEditing(true);

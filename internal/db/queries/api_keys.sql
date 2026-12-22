@@ -13,12 +13,13 @@ ORDER BY k.created_at DESC, k.id;
 -- A key can only be limited to a folder its owner has, and not one in the trash.
 -- name: GetLiveFolderNameForOwner :one
 WITH RECURSIVE path AS (
-    SELECT f.id, f.parent_id, f.trashed_at, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
-    UNION ALL
-    SELECT p.id, p.parent_id, p.trashed_at, path.depth + 1
+    SELECT f.id, f.parent_id, f.trashed_at FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    -- UNION with no depth, so the whole chain is walked and a loop still ends it.
+    UNION
+    SELECT p.id, p.parent_id, p.trashed_at
     FROM folders p
     JOIN path ON p.id = path.parent_id
-    WHERE p.user_id = $1 AND path.depth < 1000
+    WHERE p.user_id = $1
 )
 SELECT f.name
 FROM folders f

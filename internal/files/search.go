@@ -24,7 +24,9 @@ var searchSorts = map[string]bool{
 // Search finds a user's live files and folders. The text can carry operators, the way
 // Gmail's does: see searchFilter. Only a file can have a type, a size and so on, so a
 // search that asks for those leaves folders out. An unknown sort means by name.
-func (s *Service) Search(ctx context.Context, userID uuid.UUID, raw, sort string) (Listing, error) {
+// within, if set, is the folder an API key is limited to, which is searched before the
+// limits cut the results.
+func (s *Service) Search(ctx context.Context, userID uuid.UUID, raw, sort string, within *uuid.UUID) (Listing, error) {
 	query := strings.TrimSpace(raw)
 	if query == "" || utf8.RuneCountInString(query) > maxNameRunes {
 		return Listing{}, ErrInvalidSearch
@@ -36,6 +38,7 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, raw, sort string
 	if !searchSorts[sort] {
 		sort = "name-asc"
 	}
+	filter.within = within
 	folders := []Folder{}
 	if !filter.filtersFiles() {
 		var err error
@@ -61,6 +64,7 @@ func optionalSize(size *int64) pgtype.Int8 {
 func (s *Store) SearchFilesForOwner(ctx context.Context, userID uuid.UUID, f searchFilter, sort string) ([]File, error) {
 	rows, err := s.queries.SearchFilesForOwner(ctx, dbgen.SearchFilesForOwnerParams{
 		UserID:    userID,
+		Within:    nullable(f.within),
 		Words:     f.words,
 		Without:   f.without,
 		Types:     f.types,
@@ -83,7 +87,7 @@ func (s *Store) SearchFilesForOwner(ctx context.Context, userID uuid.UUID, f sea
 
 // SearchFoldersForOwner lists a user's live folders whose name matches a search.
 func (s *Store) SearchFoldersForOwner(ctx context.Context, userID uuid.UUID, f searchFilter) ([]Folder, error) {
-	rows, err := s.queries.SearchFoldersForOwner(ctx, dbgen.SearchFoldersForOwnerParams{UserID: userID, Words: f.words, Without: f.without})
+	rows, err := s.queries.SearchFoldersForOwner(ctx, dbgen.SearchFoldersForOwnerParams{UserID: userID, Words: f.words, Without: f.without, Within: nullable(f.within)})
 	if err != nil {
 		return nil, fmt.Errorf("search folders: %w", err)
 	}

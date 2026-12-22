@@ -644,7 +644,9 @@ paths:
     post:
       operationId: restoreFile
       summary: Take a file out of the trash
-      description: It returns to its folder, or to the top level if that folder is in the trash.
+      description: >-
+        It returns to its folder, or to the top level if that folder is in the trash. An API key
+        limited to a folder gets 409 parent_trashed instead, because the top level is outside it.
       tags: [files]
       parameters:
         - $ref: "#/components/parameters/Id"
@@ -797,7 +799,9 @@ paths:
     post:
       operationId: restoreFolder
       summary: Take a folder out of the trash
-      description: It returns to its parent, or to the top level if that's in the trash.
+      description: >-
+        It returns to its parent, or to the top level if that's in the trash. An API key limited
+        to a folder gets 409 parent_trashed instead, because the top level is outside it.
       tags: [files]
       parameters:
         - $ref: "#/components/parameters/Id"

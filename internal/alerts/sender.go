@@ -205,6 +205,12 @@ func (s *Sender) Send(ctx context.Context, kind Kind, raw string, m Message) err
 		// The chat goes in the body, so the query isn't sent twice.
 		u.RawQuery = ""
 	}
+	if kind == KindDiscord {
+		// Without wait, Discord can answer before saving and drop the message unseen.
+		q := u.Query()
+		q.Set("wait", "true")
+		u.RawQuery = q.Encode()
+	}
 	body, contentType, err := encode(kind, m, chat)
 	if err != nil {
 		return err
@@ -273,7 +279,8 @@ func encode(kind Kind, m Message, chat string) ([]byte, string, error) {
 		if runes := []rune(content); len(runes) > discordLimit {
 			content = string(runes[:discordLimit-1]) + "…"
 		}
-		body, err := json.Marshal(map[string]string{"content": content})
+		// No mentions, so a file or key named after someone doesn't ping them.
+		body, err := json.Marshal(map[string]any{"content": content, "allowed_mentions": map[string]any{"parse": []string{}}})
 		return body, "application/json", err
 	case KindTelegram:
 		// Plain text, with no parse mode, so a file name can't be read as markup.

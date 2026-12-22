@@ -503,12 +503,10 @@ func (q *Queries) ListFolderPathForOwner(ctx context.Context, arg ListFolderPath
 
 const listFolderTreeForOwner = `-- name: ListFolderTreeForOwner :many
 WITH RECURSIVE tree AS (
-    SELECT f.id, 0 AS depth FROM folders f WHERE f.user_id = $1 AND f.id = $2
-    UNION ALL
-    SELECT c.id, tree.depth + 1
-    FROM folders c
-    JOIN tree ON c.parent_id = tree.id
-    WHERE c.user_id = $1 AND tree.depth < 1000
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = $2
+    -- UNION rather than UNION ALL, so a loop in the tree ends the walk.
+    UNION
+    SELECT c.id FROM folders c JOIN tree ON c.parent_id = tree.id WHERE c.user_id = $1
 )
 SELECT id FROM tree
 `
@@ -1029,6 +1027,11 @@ WITH RECURSIVE hidden AS (
     WHERE f.user_id = $1 AND strpos(lower(f.name), lower($10::text)) > 0
     UNION
     SELECT c.id FROM folders c JOIN inside ON c.parent_id = inside.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder searches only inside it, before the limit cuts the list.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = $11::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
 )
 SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id, files.parts, files.split_id, files.copied_parts
 FROM files
@@ -1048,15 +1051,16 @@ WHERE files.user_id = $1
       WHERE c.user_id = $1 AND strpos(lower(c.name), lower($9::text)) > 0
   ))
   AND ($10::text IS NULL OR files.folder_id IN (SELECT id FROM inside))
-  AND (NOT $11::boolean OR files.starred_at IS NOT NULL)
-  AND (NOT $12::boolean OR files.encrypted)
-  AND (NOT $13::boolean OR EXISTS (SELECT 1 FROM file_shares s WHERE s.file_id = files.id))
+  AND ($11::uuid IS NULL OR files.folder_id IN (SELECT id FROM within))
+  AND (NOT $12::boolean OR files.starred_at IS NOT NULL)
+  AND (NOT $13::boolean OR files.encrypted)
+  AND (NOT $14::boolean OR EXISTS (SELECT 1 FROM file_shares s WHERE s.file_id = files.id))
 ORDER BY
-  CASE WHEN $14::text = 'name-desc' THEN lower(files.name) END DESC,
-  CASE WHEN $14::text = 'date-desc' THEN files.created_at END DESC,
-  CASE WHEN $14::text = 'date-asc' THEN files.created_at END ASC,
-  CASE WHEN $14::text = 'size-desc' THEN files.size END DESC,
-  CASE WHEN $14::text = 'size-asc' THEN files.size END ASC,
+  CASE WHEN $15::text = 'name-desc' THEN lower(files.name) END DESC,
+  CASE WHEN $15::text = 'date-desc' THEN files.created_at END DESC,
+  CASE WHEN $15::text = 'date-asc' THEN files.created_at END ASC,
+  CASE WHEN $15::text = 'size-desc' THEN files.size END DESC,
+  CASE WHEN $15::text = 'size-asc' THEN files.size END ASC,
   lower(files.name), files.id
 LIMIT 500
 `
@@ -1072,6 +1076,7 @@ type SearchFilesForOwnerParams struct {
 	Before    *time.Time
 	Account   pgtype.Text
 	InFolder  pgtype.Text
+	Within    uuid.NullUUID
 	Starred   bool
 	Encrypted bool
 	Shared    bool
@@ -1093,6 +1098,7 @@ func (q *Queries) SearchFilesForOwner(ctx context.Context, arg SearchFilesForOwn
 		arg.Before,
 		arg.Account,
 		arg.InFolder,
+		arg.Within,
 		arg.Starred,
 		arg.Encrypted,
 		arg.Shared,
@@ -1147,26 +1153,39 @@ WITH RECURSIVE hidden AS (
     SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.trashed_at IS NOT NULL
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder searches only inside it, before the limit cuts the list.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = $2::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
 )
 SELECT folders.id, folders.user_id, folders.parent_id, folders.name, folders.trashed_at, folders.created_at, folders.updated_at, folders.encrypted, folders.keep_copy
 FROM folders
 WHERE folders.user_id = $1
   AND folders.id NOT IN (SELECT id FROM hidden)
-  AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) = 0)
-  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) > 0)
+  AND ($2::uuid IS NULL
+       OR (folders.id IN (SELECT id FROM within) AND folders.id <> $2::uuid))
+  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) = 0)
+  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) AS word WHERE strpos(lower(folders.name), lower(word)) > 0)
 ORDER BY lower(folders.name), folders.id
 LIMIT 100
 `
 
 type SearchFoldersForOwnerParams struct {
 	UserID  uuid.UUID
+	Within  uuid.NullUUID
 	Words   []string
 	Without []string
 }
 
 // Live folders whose name matches.
 func (q *Queries) SearchFoldersForOwner(ctx context.Context, arg SearchFoldersForOwnerParams) ([]Folder, error) {
-	rows, err := q.db.Query(ctx, searchFoldersForOwner, arg.UserID, arg.Words, arg.Without)
+	rows, err := q.db.Query(ctx, searchFoldersForOwner,
+		arg.UserID,
+		arg.Within,
+		arg.Words,
+		arg.Without,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -96,11 +96,14 @@ SELECT *
 FROM storage_connections
 ORDER BY created_at, id;
 
--- A failed check keeps the last known usage, which is better than nothing.
+-- A failed check keeps the last known usage, which is better than nothing. One that
+-- works clears the outage's alert mark, so another outage is announced even if the
+-- alerts job never saw this recovery.
 -- name: RecordConnectionCheck :exec
 UPDATE storage_connections
 SET checked_at = now(),
     check_ok = sqlc.arg(check_ok)::boolean,
+    alerted_unreachable_at = CASE WHEN sqlc.arg(check_ok)::boolean THEN NULL ELSE alerted_unreachable_at END,
     used_bytes = CASE WHEN sqlc.arg(check_ok)::boolean THEN sqlc.arg(used_bytes)::bigint ELSE used_bytes END,
     limit_bytes = CASE WHEN sqlc.arg(check_ok)::boolean THEN sqlc.arg(limit_bytes)::bigint ELSE limit_bytes END
 WHERE id = sqlc.arg(id);
