@@ -26,6 +26,7 @@ const testOrigin = "https://app.example.org"
 
 type fixture struct {
 	ctx     context.Context
+	keyring *secrets.Keyring
 	pool    *pgxpool.Pool
 	service *Service
 }
@@ -53,6 +54,11 @@ func TestAlerts(t *testing.T) {
 		{"a key expiring within a week is announced", testExpiringKey},
 		{"a failed send is tried again", testFailedSendRetried},
 		{"removing stops alerts", testRemoveStops},
+		{"devices are sealed, scoped and capped", testDevices},
+		{"a device alone gets alerts", testDeviceAlerts},
+		{"a device its service has forgotten is removed", testGoneDevice},
+		{"a failing device is tried again", testFailingDevice},
+		{"the push key is made once and kept", testPushKeyIsKept},
 		{"handlers", testHandlers},
 	}
 	for _, tt := range tests {
@@ -60,7 +66,7 @@ func TestAlerts(t *testing.T) {
 			if _, err := pool.Exec(ctx, `TRUNCATE users, settings, audit_events CASCADE`); err != nil {
 				t.Fatalf("reset database: %v", err)
 			}
-			tt.run(t, &fixture{ctx: ctx, pool: pool, service: NewService(NewStore(pool), keyring, NewSender(nil, local))})
+			tt.run(t, &fixture{ctx: ctx, pool: pool, keyring: keyring, service: NewService(NewStore(pool), keyring, pushSender(), testPushKey(t))})
 		})
 	}
 }
@@ -391,4 +397,193 @@ func testHandlers(t *testing.T, f *fixture) {
 
 	expect(call(alice, http.MethodDelete, "/api/v1/alerts", nil), http.StatusNoContent, "")
 	expect(call(alice, http.MethodGet, "/api/v1/alerts", nil), http.StatusOK, `"configured":false`)
+
+	// Devices.
+	b := newBrowser(t)
+	pushes, _ := service(t, http.StatusCreated)
+	sub := b.subscription(pushes.URL + "/push/secret-device")
+	body := map[string]any{"endpoint": sub.Endpoint, "keys": map[string]string{"p256dh": sub.P256dh, "auth": sub.Auth}}
+	rec = call(alice, http.MethodPost, "/api/v1/alerts/push", body)
+	expect(rec, http.StatusCreated, `"host"`)
+	if strings.Contains(rec.Body.String(), "secret-device") {
+		t.Errorf("the response repeats the push address: %s", rec.Body)
+	}
+	device := decodeDevice(t, rec)
+	expect(call(alice, http.MethodGet, "/api/v1/alerts/push", nil), http.StatusOK, device.Id.String())
+	expect(call(alice, http.MethodGet, "/api/v1/alerts/push", nil), http.StatusOK, `"public_key":"B`)
+	expect(call(bob, http.MethodGet, "/api/v1/alerts/push", nil), http.StatusOK, `"devices":[]`)
+	expect(call(bob, http.MethodDelete, "/api/v1/alerts/push/"+device.Id.String(), nil), http.StatusNotFound, "not_found")
+	body["endpoint"] = "https://10.0.0.5/push"
+	expect(call(alice, http.MethodPost, "/api/v1/alerts/push", body), http.StatusBadRequest, "push_service_refused")
+	body["endpoint"], body["keys"] = sub.Endpoint, map[string]string{"p256dh": "bad", "auth": sub.Auth}
+	expect(call(alice, http.MethodPost, "/api/v1/alerts/push", body), http.StatusBadRequest, "invalid_push")
+	expect(call(alice, http.MethodDelete, "/api/v1/alerts/push/"+device.Id.String(), nil), http.StatusNoContent, "")
+	expect(call(alice, http.MethodGet, "/api/v1/alerts/push", nil), http.StatusOK, `"devices":[]`)
+}
+
+func decodeDevice(t *testing.T, rec *httptest.ResponseRecorder) apigen.PushDevice {
+	t.Helper()
+	var d apigen.PushDevice
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body, err)
+	}
+	return d
+}
+
+// device signs a stand-in browser up for userID's alerts, at a push service answering status.
+func (f *fixture) device(t *testing.T, userID uuid.UUID, status int) (browser, *received, Device) {
+	t.Helper()
+	b := newBrowser(t)
+	srv, got := service(t, status)
+	d, err := f.service.AddDevice(f.ctx, userID, b.subscription(srv.URL+"/push/secret-device"), "Mozilla/5.0 (Linux; Android 15) Chrome/140", "203.0.113.1")
+	if err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+	return b, got, d
+}
+
+func (f *fixture) count(t *testing.T, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := f.pool.QueryRow(f.ctx, sql, args...).Scan(&n); err != nil {
+		t.Fatalf("count %q: %v", sql, err)
+	}
+	return n
+}
+
+func testDevices(t *testing.T, f *fixture) {
+	alice, bob := f.user(t, "alice@example.org"), f.user(t, "bob@example.org")
+	b, _, d := f.device(t, alice, http.StatusCreated)
+	if d.Host == "" || !strings.HasPrefix(d.UserAgent, "Mozilla/5.0") {
+		t.Errorf("device = %+v", d)
+	}
+	var sealed []byte
+	if err := f.pool.QueryRow(f.ctx, `SELECT sealed_ciphertext FROM push_devices WHERE id = $1`, d.ID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("secret-device")) {
+		t.Error("the push address is stored in the clear")
+	}
+	if devices, _ := f.service.Devices(f.ctx, bob); len(devices) != 0 {
+		t.Errorf("bob sees %d devices", len(devices))
+	}
+	if err := f.service.RemoveDevice(f.ctx, bob, d.ID, ""); !errors.Is(err, ErrDeviceNotFound) {
+		t.Errorf("bob removing alice's device = %v", err)
+	}
+	// The same browser signing up again is the same device.
+	srv, _ := service(t, http.StatusCreated)
+	sub := b.subscription(srv.URL + "/push/again")
+	first, _ := f.service.AddDevice(f.ctx, alice, sub, "", "")
+	again, err := f.service.AddDevice(f.ctx, alice, sub, "", "")
+	if err != nil || again.ID != first.ID {
+		t.Errorf("signing up again = %+v %v, first %+v", again, err, first)
+	}
+	for i := len("xx"); i < maxDevices; i++ {
+		if _, err := f.service.AddDevice(f.ctx, alice, b.subscription(srv.URL+"/push/"+strings.Repeat("d", i)), "", ""); err != nil {
+			t.Fatalf("device %d: %v", i, err)
+		}
+	}
+	if _, err := f.service.AddDevice(f.ctx, alice, b.subscription(srv.URL+"/push/one-too-many"), "", ""); !errors.Is(err, ErrTooManyDevices) {
+		t.Errorf("device past the cap = %v", err)
+	}
+	if _, err := f.service.AddDevice(f.ctx, alice, sub, "", ""); err != nil {
+		t.Errorf("a known device at the cap = %v", err)
+	}
+	if err := f.service.RemoveDevice(f.ctx, alice, d.ID, ""); err != nil {
+		t.Fatalf("RemoveDevice: %v", err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE action = 'alerts.device_removed'`); n != 1 {
+		t.Errorf("removals audited = %d", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM audit_events WHERE action = 'alerts.device_added' AND metadata::text LIKE '%secret%'`); n != 0 {
+		t.Error("the audit log holds a push address")
+	}
+}
+
+func testDeviceAlerts(t *testing.T, f *fixture) {
+	user := f.user(t, "a@example.org")
+	b, got, _ := f.device(t, user, http.StatusCreated)
+	f.account(t, user, "work@gmail.com", false, 0, 0)
+	if n := f.run(t); n != 1 {
+		t.Fatalf("sent %d, want 1", n)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(b.open(t, got.all()[0].body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["event"] != "account_unreachable" || payload["url"] != "/storage" || !strings.Contains(payload["body"], "work@gmail.com") {
+		t.Errorf("payload = %v", payload)
+	}
+	if n := f.run(t); n != 0 {
+		t.Errorf("sent again: %d", n)
+	}
+	if err := f.service.Test(f.ctx, user); err != nil || len(got.all()) != 2 {
+		t.Errorf("Test = %v, pushes = %d", err, len(got.all()))
+	}
+}
+
+func testGoneDevice(t *testing.T, f *fixture) {
+	user := f.user(t, "a@example.org")
+	f.device(t, user, http.StatusGone)
+	_, alive, _ := f.device(t, user, http.StatusCreated)
+	f.account(t, user, "work@gmail.com", false, 0, 0)
+	if n := f.run(t); n != 1 || len(alive.all()) != 1 {
+		t.Fatalf("sent %d, live device got %d", n, len(alive.all()))
+	}
+	if n := f.count(t, `SELECT count(*) FROM push_devices WHERE user_id = $1`, user); n != 1 {
+		t.Errorf("devices left = %d, want the live one", n)
+	}
+	f.exec(t, `DELETE FROM push_devices`)
+	f.device(t, user, http.StatusGone)
+	if err := f.service.Test(f.ctx, user); !errors.Is(err, errDeviceGone) {
+		t.Errorf("Test with only a gone device = %v", err)
+	}
+}
+
+func testFailingDevice(t *testing.T, f *fixture) {
+	user := f.user(t, "a@example.org")
+	got := f.listen(t, user, http.StatusOK)
+	f.device(t, user, http.StatusInternalServerError)
+	f.account(t, user, "work@gmail.com", false, 0, 0)
+	run, err := f.service.SendAlerts(f.ctx)
+	if err != nil || run.Sent != 0 || len(run.Failures) != 1 {
+		t.Fatalf("run = %+v %v", run, err)
+	}
+	if strings.Contains(run.Failures[0].Error(), "secret") {
+		t.Errorf("the failure names an address: %v", run.Failures[0])
+	}
+	// The address took it, but the alert waits until every service has.
+	if len(got.all()) != 1 || f.count(t, `SELECT count(*) FROM storage_connections WHERE alerted_unreachable_at IS NOT NULL`) != 0 {
+		t.Errorf("address got %d; marked anyway", len(got.all()))
+	}
+}
+
+func testPushKeyIsKept(t *testing.T, f *fixture) {
+	store := NewStore(f.pool)
+	first, replaced, err := LoadPushKey(f.ctx, store, f.keyring, "https://files.example.org")
+	if err != nil || replaced {
+		t.Fatalf("LoadPushKey = %v, replaced %v", err, replaced)
+	}
+	again, _, err := LoadPushKey(f.ctx, store, f.keyring, "https://files.example.org")
+	if err != nil || again.PublicKey() != first.PublicKey() {
+		t.Errorf("the key changed: %v", err)
+	}
+	var stored string
+	if err := f.pool.QueryRow(f.ctx, `SELECT value::text FROM settings WHERE key = 'push_vapid_key'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	other, err := secrets.NewKeyring(map[string][]byte{"k2": bytes.Repeat([]byte{8}, 32)}, "k2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.device(t, f.user(t, "alice@example.org"), http.StatusCreated)
+	lost, replaced, err := LoadPushKey(f.ctx, store, other, "https://files.example.org")
+	if err != nil || !replaced || lost.PublicKey() == first.PublicKey() {
+		t.Errorf("a key that can't be opened: %v, replaced %v", err, replaced)
+	}
+	// Subscriptions made with the old key can't work, so the devices go with it.
+	var devices int
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM push_devices`).Scan(&devices); err != nil || devices != 0 {
+		t.Errorf("devices after a new key = %d, %v", devices, err)
+	}
 }

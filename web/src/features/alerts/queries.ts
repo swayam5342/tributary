@@ -52,3 +52,41 @@ export function useTestAlerts() {
     },
   });
 }
+
+export const pushQuery = queryOptions({
+  queryKey: ["alerts", "push"],
+  queryFn: async () => {
+    const { data, error } = await api.GET("/api/v1/alerts/push");
+    if (!data) {
+      throw toApiError(error);
+    }
+    return data;
+  },
+});
+
+export function useAddPushDevice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: components["schemas"]["PushSubscription"]) => {
+      const { data, error } = await api.POST("/api/v1/alerts/push", { body });
+      if (!data) {
+        throw toApiError(error);
+      }
+      return data;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: pushQuery.queryKey }),
+  });
+}
+
+export function useRemovePushDevice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { error, response } = await api.DELETE("/api/v1/alerts/push/{id}", { params: { path: { id } } });
+      if (!response.ok) {
+        throw toApiError(error);
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: pushQuery.queryKey }),
+  });
+}

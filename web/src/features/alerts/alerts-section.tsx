@@ -6,6 +6,7 @@ import { Choice } from "@/components/choice";
 import { Field, FormError } from "@/components/field";
 import { Button } from "@/components/ui/button";
 
+import { PushDevices } from "./push-devices";
 import { alertsQuery, useRemoveAlerts, useSetAlerts, useTestAlerts } from "./queries";
 
 type Kind = components["schemas"]["AlertKind"];
@@ -54,7 +55,8 @@ export function AlertsSection() {
     <>
       <p className="text-sm text-muted-foreground">
         Hear when an account can't be reached or is nearly full, when files go missing or change, and when an API key is
-        about to expire. Each is sent once, and again only if it clears and comes back.
+        about to expire. Each is sent once, and again only if it clears and comes back. Send them to an app, to this
+        phone or computer as notifications, or both.
       </p>
       {isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
       {isError && <FormError message="Your alert settings couldn't be loaded. Reload the page to try again." />}
@@ -145,6 +147,7 @@ export function AlertsSection() {
           </div>
         </form>
       )}
+      {data && <PushDevices hasAddress={data.configured} />}
     </>
   );
 }

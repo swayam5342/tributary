@@ -323,6 +323,8 @@
     }],
     ["DELETE", /^\/api\/v1\/alerts$/, () => { state.alerts = { configured: false }; return done(); }],
     ["POST", /^\/api\/v1\/alerts\/test$/, () => refused("The demo doesn't send alerts.")],
+    // The demo has no service worker, so it never subscribes and the key is never used.
+    ["GET", /^\/api\/v1\/alerts\/push$/, () => ok({ public_key: "", devices: [] })],
 
     ["GET", /^\/api\/v1\/storage\/connections$/, () => ok(accounts.map(publicAccount))],
     ["GET", /^\/api\/v1\/storage\/pool$/, () => ok(pool())],

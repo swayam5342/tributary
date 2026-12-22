@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oapi-codegen/runtime/types"
+
 	"github.com/swayam5342/tributary/internal/httpx"
 	"github.com/swayam5342/tributary/internal/httpx/apigen"
 )
@@ -17,6 +19,10 @@ const (
 	codeAddressBlocked = "alert_address_blocked"
 	codeNoAlerts       = "no_alerts"
 	codeAlertFailed    = "alert_failed"
+	codeInvalidPush    = "invalid_push"
+	codePushRefused    = "push_service_refused"
+	codeTooManyDevices = "too_many_devices"
+	codeDeviceGone     = "push_device_gone"
 )
 
 // A test makes the server send a request, so it's limited like other actions that reach out.
@@ -88,6 +94,51 @@ func (h *Handler) TestAlerts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// GetPushDevices implements apigen.ServerInterface.
+func (h *Handler) GetPushDevices(w http.ResponseWriter, r *http.Request) {
+	principal, _ := httpx.PrincipalFrom(r.Context())
+	devices, err := h.service.Devices(r.Context(), principal.UserID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	body := apigen.PushDevices{PublicKey: h.service.PushPublicKey(), Devices: make([]apigen.PushDevice, 0, len(devices))}
+	for _, d := range devices {
+		body.Devices = append(body.Devices, toDevice(d))
+	}
+	httpx.WriteJSON(w, http.StatusOK, body)
+}
+
+// AddPushDevice implements apigen.ServerInterface.
+func (h *Handler) AddPushDevice(w http.ResponseWriter, r *http.Request) {
+	principal, _ := httpx.PrincipalFrom(r.Context())
+	var body apigen.PushSubscription
+	if !httpx.DecodeJSON(w, r, &body) {
+		return
+	}
+	sub := Subscription{Endpoint: body.Endpoint, P256dh: body.Keys.P256dh, Auth: body.Keys.Auth}
+	device, err := h.service.AddDevice(r.Context(), principal.UserID, sub, r.UserAgent(), httpx.ClientIP(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, toDevice(device))
+}
+
+// RemovePushDevice implements apigen.ServerInterface.
+func (h *Handler) RemovePushDevice(w http.ResponseWriter, r *http.Request, id types.UUID) {
+	principal, _ := httpx.PrincipalFrom(r.Context())
+	if err := h.service.RemoveDevice(r.Context(), principal.UserID, id, httpx.ClientIP(r.Context())); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func toDevice(d Device) apigen.PushDevice {
+	return apigen.PushDevice{Id: d.ID, Host: d.Host, UserAgent: d.UserAgent, CreatedAt: d.CreatedAt}
+}
+
 // fail sends the response for a service error. A failed send says only what the
 // service answered: the address is a secret, and the reason can name internal hosts.
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -100,7 +151,21 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeAddressBlocked,
 			"That address is on this server's own network. The admin can allow it with DEXTRO_ALERT_ALLOWED_HOSTS.")
 	case errors.Is(err, ErrNoAlerts):
-		httpx.WriteError(w, r, http.StatusConflict, codeNoAlerts, "Save where alerts go first.")
+		httpx.WriteError(w, r, http.StatusConflict, codeNoAlerts, "Save where alerts go, or turn on notifications on a device, first.")
+	case errors.Is(err, ErrInvalidPush):
+		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidPush,
+			"This browser's notification details couldn't be read. Try turning notifications on again.")
+	case errors.Is(err, ErrPushRefused):
+		httpx.WriteError(w, r, http.StatusBadRequest, codePushRefused,
+			"This browser uses a push service Tributary doesn't send to.")
+	case errors.Is(err, ErrTooManyDevices):
+		httpx.WriteError(w, r, http.StatusConflict, codeTooManyDevices,
+			"You have 20 devices getting notifications. Remove one first.")
+	case errors.Is(err, ErrDeviceNotFound):
+		httpx.WriteError(w, r, http.StatusNotFound, httpx.CodeNotFound, "Not found.")
+	case errors.Is(err, errDeviceGone):
+		httpx.WriteError(w, r, http.StatusConflict, codeDeviceGone,
+			"This device's notifications had expired, so it was removed. Turn them on again.")
 	case errors.As(err, &sendErr):
 		h.logger.WarnContext(r.Context(), "test alert failed",
 			"request_id", httpx.RequestID(r.Context()), "error", err)

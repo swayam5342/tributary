@@ -1,11 +1,14 @@
 // Package alerts tells people outside the app when something needs them: an account
 // that can't be reached or is nearly full, files that are missing, changed or damaged,
-// and an API key about to expire. Each person sends their own to ntfy, Discord or any
-// service that takes JSON.
+// and an API key about to expire. Each person sends their own to ntfy, Discord, Telegram
+// or any service that takes JSON, and as notifications to their browsers and phones.
 package alerts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -36,12 +39,23 @@ const (
 	namedFiles = 3
 	// targetContext binds a sealed address to its owner, so it can't be moved to someone else.
 	targetContext = "alert-target:"
+	// deviceContext does the same for a device, and to that one browser.
+	deviceContext = "push-device:"
+	// maxDevices keeps one person from filling the table.
+	maxDevices = 20
+	// The server's VAPID key lives in settings, sealed.
+	pushKeySetting = "push_vapid_key"
+	pushKeyContext = "push-vapid-key"
+	// A user agent is only for telling devices apart.
+	userAgentBytes = 512
 )
 
 // Errors the handler turns into stable codes.
 var (
-	ErrInvalidKind = errors.New("invalid alert kind")
-	ErrNoAlerts    = errors.New("no alert target")
+	ErrInvalidKind    = errors.New("invalid alert kind")
+	ErrNoAlerts       = errors.New("no alert target")
+	ErrTooManyDevices = errors.New("too many push devices")
+	ErrDeviceNotFound = errors.New("push device not found")
 )
 
 // Settings is where a person's alerts go, as they see it: the address itself stays here.
@@ -63,11 +77,125 @@ type Service struct {
 	store   *Store
 	keyring *secrets.Keyring
 	sender  *Sender
+	push    *PushKey
 }
 
-// NewService returns a Service.
-func NewService(store *Store, keyring *secrets.Keyring, sender *Sender) *Service {
-	return &Service{store: store, keyring: keyring, sender: sender}
+// NewService returns a Service that signs pushes with push.
+func NewService(store *Store, keyring *secrets.Keyring, sender *Sender, push *PushKey) *Service {
+	return &Service{store: store, keyring: keyring, sender: sender, push: push}
+}
+
+// sealedValue is a sealed value kept in settings.
+type sealedValue struct {
+	KeyID      string `json:"key_id"`
+	Ciphertext []byte `json:"ciphertext"`
+}
+
+// LoadPushKey returns the server's VAPID key, making it the first time. Browsers check
+// every push against it, so it must not change: a new one would silence every device
+// until it signed up again. A stored key that can't be opened, because ENCRYPTION_KEYS
+// lost the key that sealed it, is replaced, and replaced says so.
+func LoadPushKey(ctx context.Context, store *Store, keyring *secrets.Keyring, publicURL string) (key *PushKey, replaced bool, err error) {
+	fresh, err := GeneratePushKey()
+	if err != nil {
+		return nil, false, err
+	}
+	der, err := marshalPushKey(fresh)
+	if err != nil {
+		return nil, false, err
+	}
+	sealed := keyring.Encrypt(der, pushKeyContext)
+	value, err := json.Marshal(sealedValue{KeyID: sealed.KeyID, Ciphertext: sealed.Ciphertext})
+	if err != nil {
+		return nil, false, err
+	}
+	if err := store.insertSettingIfAbsent(ctx, pushKeySetting, value); err != nil {
+		return nil, false, fmt.Errorf("save push key: %w", err)
+	}
+	raw, err := store.setting(ctx, pushKeySetting)
+	if err != nil {
+		return nil, false, fmt.Errorf("read push key: %w", err)
+	}
+	var stored sealedValue
+	if err := json.Unmarshal(raw, &stored); err == nil {
+		opened, err := keyring.Decrypt(secrets.Sealed{KeyID: stored.KeyID, Ciphertext: stored.Ciphertext}, pushKeyContext)
+		if err == nil {
+			if private, err := parsePushKey(opened); err == nil {
+				return NewPushKey(private, publicURL), false, nil
+			}
+		}
+	}
+	if _, err := store.replacePushKey(ctx, pushKeySetting, value); err != nil {
+		return nil, false, fmt.Errorf("replace push key: %w", err)
+	}
+	return NewPushKey(fresh, publicURL), true, nil
+}
+
+// PushPublicKey is what a browser needs to sign up for notifications.
+func (s *Service) PushPublicKey() string {
+	return s.push.PublicKey()
+}
+
+// Devices lists a person's devices.
+func (s *Service) Devices(ctx context.Context, userID uuid.UUID) ([]Device, error) {
+	return s.store.PushDevicesForUser(ctx, userID)
+}
+
+func deviceBinding(userID uuid.UUID, hash []byte) string {
+	return deviceContext + userID.String() + ":" + hex.EncodeToString(hash)
+}
+
+// AddDevice sends a person's alerts to a browser as notifications. The same browser
+// signing up again, for this person or another, replaces its earlier row.
+func (s *Service) AddDevice(ctx context.Context, userID uuid.UUID, sub Subscription, userAgent, ip string) (Device, error) {
+	t, err := s.sender.checkPush(sub)
+	if err != nil {
+		return Device{}, err
+	}
+	sub.Endpoint = t.endpoint.String()
+	hash := sha256.Sum256([]byte(sub.Endpoint))
+	plain, err := json.Marshal(sub)
+	if err != nil {
+		return Device{}, err
+	}
+	sealed := s.keyring.Encrypt(plain, deviceBinding(userID, hash[:]))
+	var device Device
+	err = s.store.InTx(ctx, func(tx *Store) error {
+		others, err := tx.CountOtherPushDevices(ctx, userID, hash[:])
+		if err != nil {
+			return err
+		}
+		if others >= maxDevices {
+			return ErrTooManyDevices
+		}
+		if device, err = tx.SavePushDevice(ctx, userID, hash[:], t.endpoint.Host, cutBytes(userAgent, userAgentBytes), sealed); err != nil {
+			return err
+		}
+		return tx.Audit().Record(ctx, audit.Event{
+			ActorID:  userID,
+			Action:   audit.ActionPushDeviceAdded,
+			IP:       ip,
+			Metadata: map[string]any{"service": t.endpoint.Host},
+		})
+	})
+	if err != nil {
+		return Device{}, err
+	}
+	return device, nil
+}
+
+// RemoveDevice stops alerts on one of a person's devices.
+func (s *Service) RemoveDevice(ctx context.Context, userID, id uuid.UUID, ip string) error {
+	return s.store.InTx(ctx, func(tx *Store) error {
+		removed, err := tx.DeletePushDeviceForUser(ctx, userID, id)
+		if err != nil {
+			return err
+		}
+		if !removed {
+			return ErrDeviceNotFound
+		}
+		return tx.Audit().Record(ctx, audit.Event{ActorID: userID, Action: audit.ActionPushDeviceRemoved, IP: ip})
+	})
 }
 
 // Get returns where a person's alerts go.
@@ -119,7 +247,7 @@ func (s *Service) Set(ctx context.Context, userID uuid.UUID, kind Kind, raw, ip 
 	return Settings{Configured: true, Kind: kind, Host: t.host}, nil
 }
 
-// Remove stops a person's alerts.
+// Remove stops a person's alerts going to their address. Their devices keep getting them.
 func (s *Service) Remove(ctx context.Context, userID uuid.UUID, ip string) error {
 	return s.store.InTx(ctx, func(tx *Store) error {
 		removed, err := tx.DeleteTargetForUser(ctx, userID)
@@ -130,43 +258,50 @@ func (s *Service) Remove(ctx context.Context, userID uuid.UUID, ip string) error
 	})
 }
 
-// Test sends a test alert to a person's saved address.
+// Test sends a test alert everywhere a person gets alerts.
 func (s *Service) Test(ctx context.Context, userID uuid.UUID) error {
-	t, err := s.store.TargetForUser(ctx, userID)
+	c, err := s.channelsFor(ctx, userID)
 	if err != nil {
 		return err
 	}
-	address, err := s.open(t)
-	if err != nil {
-		return err
+	if !c.any() {
+		return ErrNoAlerts
 	}
-	return s.sender.Send(ctx, t.kind, address, Message{
+	had := len(c.devices)
+	err = s.deliver(ctx, userID, &c, Message{
 		Event: "test",
 		Title: "Tributary alerts work",
 		Text:  "This is a test from your Tributary server. Alerts like this say when an account can't be reached or is nearly full, when files need a look, and when an API key is about to expire.",
 	})
+	if err != nil {
+		return err
+	}
+	if c.address == "" && had > 0 && len(c.devices) == 0 {
+		return errDeviceGone
+	}
+	return nil
 }
 
 // SendAlerts announces everything that needs it, once each, to everyone with alerts set.
 // A condition that has cleared is forgotten first, so it's announced again if it comes
-// back. A message is marked as sent only after its service took it.
+// back. A message is marked as sent only after every service took it.
 func (s *Service) SendAlerts(ctx context.Context) (Run, error) {
 	if err := s.store.ClearResolved(ctx); err != nil {
 		return Run{}, err
 	}
-	targets, err := s.store.AllTargets(ctx)
+	users, err := s.store.AlertUsers(ctx)
 	if err != nil {
 		return Run{}, err
 	}
 	var run Run
-	for _, t := range targets {
-		sent, err := s.sendFor(ctx, t)
+	for _, userID := range users {
+		sent, err := s.sendFor(ctx, userID)
 		run.Sent += sent
 		if ctx.Err() != nil {
 			return run, ctx.Err()
 		}
 		if err != nil {
-			run.Failures = append(run.Failures, fmt.Errorf("alerts for user %s: %w", t.userID, err))
+			run.Failures = append(run.Failures, fmt.Errorf("alerts for user %s: %w", userID, err))
 		}
 	}
 	return run, nil
@@ -178,26 +313,115 @@ type pending struct {
 	mark    func(ctx context.Context) error
 }
 
+// channels is everywhere one person's alerts go, opened.
+type channels struct {
+	kind    Kind
+	address string
+	devices []openDevice
+}
+
+type openDevice struct {
+	id  uuid.UUID
+	sub Subscription
+}
+
+func (c channels) any() bool {
+	return c.address != "" || len(c.devices) > 0
+}
+
+func (s *Service) channelsFor(ctx context.Context, userID uuid.UUID) (channels, error) {
+	var c channels
+	t, err := s.store.TargetForUser(ctx, userID)
+	switch {
+	case errors.Is(err, ErrNoAlerts):
+	case err != nil:
+		return c, err
+	default:
+		if c.address, err = s.open(t); err != nil {
+			return c, err
+		}
+		c.kind = t.kind
+	}
+	sealed, err := s.store.sealedDevicesForUser(ctx, userID)
+	if err != nil {
+		return c, err
+	}
+	for _, d := range sealed {
+		plain, err := s.keyring.Decrypt(d.sealed, deviceBinding(userID, d.hash))
+		if err != nil {
+			return c, fmt.Errorf("open push device: %w", err)
+		}
+		var sub Subscription
+		if err := json.Unmarshal(plain, &sub); err != nil {
+			return c, fmt.Errorf("read push device: %w", err)
+		}
+		c.devices = append(c.devices, openDevice{id: d.id, sub: sub})
+	}
+	return c, nil
+}
+
+// deliver sends m everywhere in c. A device its push service has forgotten is removed,
+// from c too, and counts as delivered. Every device is tried even after one fails, and
+// the first failure is returned.
+func (s *Service) deliver(ctx context.Context, userID uuid.UUID, c *channels, m Message) error {
+	if c.address != "" {
+		if err := s.sender.Send(ctx, c.kind, c.address, m); err != nil {
+			return err
+		}
+	}
+	var failure error
+	kept := c.devices[:0]
+	for _, d := range c.devices {
+		err := s.sender.SendPush(ctx, s.push, d.sub, m, linkFor(m.Event))
+		if errors.Is(err, errDeviceGone) {
+			if _, err := s.store.DeletePushDeviceForUser(ctx, userID, d.id); err != nil {
+				return err
+			}
+			continue
+		}
+		kept = append(kept, d)
+		if err != nil && failure == nil {
+			failure = err
+		}
+	}
+	c.devices = kept
+	return failure
+}
+
+// linkFor is the page a notification opens.
+func linkFor(event string) string {
+	switch event {
+	case "account_unreachable", "account_nearly_full", "file_problems":
+		return "/storage"
+	case "api_key_expiring":
+		return "/account"
+	}
+	return "/"
+}
+
 // sendFor sends one person's waiting alerts. It stops at the first that fails, because
 // the service is probably down and the rest would fail too.
-func (s *Service) sendFor(ctx context.Context, t target) (int, error) {
-	address, err := s.open(t)
-	if err != nil {
+func (s *Service) sendFor(ctx context.Context, userID uuid.UUID) (int, error) {
+	c, err := s.channelsFor(ctx, userID)
+	if err != nil || !c.any() {
 		return 0, err
 	}
-	waiting, err := s.waiting(ctx, t.userID)
+	waiting, err := s.waiting(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
 	sent := 0
 	for _, p := range waiting {
-		if err := s.sender.Send(ctx, t.kind, address, p.message); err != nil {
+		if err := s.deliver(ctx, userID, &c, p.message); err != nil {
 			return sent, err
 		}
 		if err := p.mark(ctx); err != nil {
 			return sent, err
 		}
 		sent++
+		if !c.any() {
+			return sent, nil
+		}
 	}
 	return sent, nil
 }

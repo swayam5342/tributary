@@ -79,6 +79,11 @@ export default function Privacy() {
           a time, and only if the admin has turned links on. Google serves the file, so Tributary can't see who opens it. The link ends when
           you remove it, when it expires, or when the file goes to the trash.
         </p>
+        <p>
+          If you turn on alerts, they go where you choose: an ntfy, Discord, Telegram or other address, or a device's notifications. Notifications
+          pass through your browser's push service, run by Google, Mozilla, Apple or Microsoft, encrypted so that only your device can read
+          them. Alerts name accounts and say what happened, such as a file going missing, but never carry a file.
+        </p>
       </section>
 
       <section>
