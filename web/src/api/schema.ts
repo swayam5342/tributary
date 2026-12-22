@@ -1,6 +1,6 @@
 // Hand-written mirror of api/openapi.yaml, in the shape openapi-fetch expects.
-// Nothing generates or checks this file: when the contract changes, update it
-// in the same commit.
+// Nothing generates it: when the contract changes, update it in the same commit.
+// api/contract_test.go checks the two match, in `make test` and CI.
 
 export interface components {
   schemas: {
