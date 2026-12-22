@@ -75,7 +75,15 @@ func run() error {
 	}
 	filesService := files.NewService(files.NewStore(pool), storageService)
 	settings := admin.NewStore(pool)
-	alertsService := alerts.NewService(alerts.NewStore(pool), keyring, alerts.NewSender(cfg.AlertAllowedHosts, cfg.AlertAllowedNets))
+	alertsStore := alerts.NewStore(pool)
+	pushKey, replaced, err := alerts.LoadPushKey(ctx, alertsStore, keyring, cfg.PublicURL)
+	if err != nil {
+		return fmt.Errorf("load push key: %w", err)
+	}
+	if replaced {
+		logger.Warn("the push key couldn't be opened with ENCRYPTION_KEYS, so a new one was made; devices must turn notifications on again")
+	}
+	alertsService := alerts.NewService(alertsStore, keyring, alerts.NewSender(cfg.AlertAllowedHosts, cfg.AlertAllowedNets), pushKey)
 	runner, err := jobs.Start(ctx, jobs.Deps{
 		Pool:     pool,
 		Logger:   logger,

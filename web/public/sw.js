@@ -154,3 +154,42 @@ async function receiveShare(request) {
   }
   return Response.redirect("/share", 303);
 }
+
+// An alert from the server, already decrypted by the browser. It's shown even when the
+// app is closed, which is what a push is for.
+self.addEventListener("push", (event) => {
+  let alert = {};
+  try {
+    alert = event.data?.json() ?? {};
+  } catch {
+    // Something unreadable still gets a notification, because a push must show one.
+  }
+  event.waitUntil(
+    self.registration.showNotification(alert.title || "Tributary", {
+      body: alert.body || "",
+      icon: "/icon-192.png",
+      // A newer alert of the same kind replaces the older one.
+      tag: alert.event || "alert",
+      data: { url: alert.url || "/" },
+    }),
+  );
+});
+
+// Opens the page the alert is about, in a window already open if there is one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/", self.location.origin);
+  // Only the app's own pages, whatever the message said.
+  const url = target.origin === self.location.origin ? target.href : self.location.origin + "/";
+  event.waitUntil(
+    (async () => {
+      for (const client of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) {
+        if (new URL(client.url).origin === self.location.origin) {
+          await client.focus();
+          return client.navigate(url).catch(() => undefined);
+        }
+      }
+      return self.clients.openWindow(url);
+    })(),
+  );
+});

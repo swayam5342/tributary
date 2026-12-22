@@ -4,6 +4,32 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
+## Unreleased
+
+### Added
+
+- Alerts, from the account page: hear when an account can't be reached or is nearly full, when files go missing, change or are damaged, and when an API key is about to expire. They go to ntfy, Discord, a Telegram bot or any address that takes JSON, and each is sent once, and again only if it clears and comes back. The server refuses addresses on its own network, so `ALERT_ALLOWED_HOSTS` in `.env` lets the admin allow their own, such as a local ntfy.
+- Alerts can also arrive as notifications on a phone or computer, from **Notify this device**. They go through the browser's own push service, encrypted so only that device can read them.
+- API keys can be limited to one folder, which the key sees as its top level, and can expire after a number of days.
+- API keys with the new `files:encryption` scope can turn a folder's encryption on or off.
+- Tributary installs on a phone as an app. It opens without a connection, and on Android, files shared from other apps can be uploaded into a folder you choose.
+
+### Changed
+
+- Images are now on GitHub's container registry, as `ghcr.io/swayam5342/tributary-api` and `ghcr.io/swayam5342/tributary-web`. Docker Hub gets no new releases.
+
+### Security
+
+- Vite and klauspost/compress are updated past their security advisories.
+
+### Fixed
+
+- A split file's part number and count, read back from Drive after a lost database, are checked to fit before they're used.
+
+### Upgrading
+
+The database changes apply by themselves when the server starts. In `docker-compose.yml`, put `ghcr.io/` in front of both image names as well as changing the version, or download the file again, then run `docker compose pull` and `docker compose up -d`.
+
 ## 0.2.1 (6 December 2026)
 
 ### Security

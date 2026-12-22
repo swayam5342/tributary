@@ -430,6 +430,22 @@ export interface components {
       kind: components["schemas"]["AlertKind"];
       url: string;
     };
+    PushDevices: {
+      /** The server's VAPID public key, base64url, for PushManager.subscribe. */
+      public_key: string;
+      devices: components["schemas"]["PushDevice"][];
+    };
+    PushDevice: {
+      id: string;
+      /** The push service's host. The endpoint itself is never sent back. */
+      host: string;
+      user_agent: string;
+      created_at: string;
+    };
+    PushSubscription: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+    };
     APIKeyCreated: {
       key: components["schemas"]["APIKey"];
       /** The secret, sent as a bearer token. Shown only this once. */
@@ -576,6 +592,13 @@ export interface paths {
   };
   "/api/v1/alerts/test": {
     post: Operation<{ 204: NoContent }>;
+  };
+  "/api/v1/alerts/push": {
+    get: Operation<{ 200: JsonBody<Schemas["PushDevices"]> }>;
+    post: JsonOperation<Schemas["PushSubscription"], { 201: JsonBody<Schemas["PushDevice"]> }>;
+  };
+  "/api/v1/alerts/push/{id}": {
+    delete: PathOperation;
   };
   "/api/v1/auth/google/link": {
     post: Operation<{ 200: JsonBody<Schemas["GoogleRedirect"]> }>;

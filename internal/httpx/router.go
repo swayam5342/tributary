@@ -118,6 +118,9 @@ type AlertsHandlers interface {
 	SetAlerts(w http.ResponseWriter, r *http.Request)
 	DeleteAlerts(w http.ResponseWriter, r *http.Request)
 	TestAlerts(w http.ResponseWriter, r *http.Request)
+	GetPushDevices(w http.ResponseWriter, r *http.Request)
+	AddPushDevice(w http.ResponseWriter, r *http.Request)
+	RemovePushDevice(w http.ResponseWriter, r *http.Request, id types.UUID)
 }
 
 // Deps is everything the router needs.

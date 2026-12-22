@@ -38,12 +38,60 @@ func (q *Queries) ClearReachableAlerts(ctx context.Context) error {
 	return err
 }
 
+const countOtherPushDevicesForUser = `-- name: CountOtherPushDevicesForUser :one
+SELECT count(*) FROM push_devices WHERE user_id = $1 AND endpoint_hash <> $2
+`
+
+type CountOtherPushDevicesForUserParams struct {
+	UserID       uuid.UUID
+	EndpointHash []byte
+}
+
+// The same browser signing up again replaces its row, so it doesn't count.
+func (q *Queries) CountOtherPushDevicesForUser(ctx context.Context, arg CountOtherPushDevicesForUserParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherPushDevicesForUser, arg.UserID, arg.EndpointHash)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAlertTargetForUser = `-- name: DeleteAlertTargetForUser :execrows
 DELETE FROM alert_targets WHERE user_id = $1
 `
 
 func (q *Queries) DeleteAlertTargetForUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteAlertTargetForUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAllPushDevices = `-- name: DeleteAllPushDevices :execrows
+DELETE FROM push_devices
+`
+
+// Every device everywhere, for when the server's push key is replaced and no
+// subscription made with the old one can work. Only LoadPushKey calls this.
+func (q *Queries) DeleteAllPushDevices(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAllPushDevices)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePushDeviceForUser = `-- name: DeletePushDeviceForUser :execrows
+DELETE FROM push_devices WHERE user_id = $1 AND id = $2
+`
+
+type DeletePushDeviceForUserParams struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+func (q *Queries) DeletePushDeviceForUser(ctx context.Context, arg DeletePushDeviceForUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePushDeviceForUser, arg.UserID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -68,31 +116,27 @@ func (q *Queries) GetAlertTargetForUser(ctx context.Context, userID uuid.UUID) (
 	return i, err
 }
 
-const listAlertTargets = `-- name: ListAlertTargets :many
-SELECT user_id, kind, url_key_id, url_ciphertext, host, updated_at FROM alert_targets ORDER BY user_id
+const listAlertUsers = `-- name: ListAlertUsers :many
+SELECT user_id FROM alert_targets
+UNION
+SELECT user_id FROM push_devices
+ORDER BY 1
 `
 
-// Only the alerts job calls this.
-func (q *Queries) ListAlertTargets(ctx context.Context) ([]AlertTarget, error) {
-	rows, err := q.db.Query(ctx, listAlertTargets)
+// Everyone with somewhere to send alerts. Only the alerts job calls this.
+func (q *Queries) ListAlertUsers(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAlertUsers)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AlertTarget{}
+	items := []uuid.UUID{}
 	for rows.Next() {
-		var i AlertTarget
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Kind,
-			&i.UrlKeyID,
-			&i.UrlCiphertext,
-			&i.Host,
-			&i.UpdatedAt,
-		); err != nil {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -226,6 +270,78 @@ func (q *Queries) ListProblemsToAlertForUser(ctx context.Context, userID uuid.UU
 	return items, nil
 }
 
+const listPushDeviceSecretsForUser = `-- name: ListPushDeviceSecretsForUser :many
+SELECT id, endpoint_hash, sealed_key_id, sealed_ciphertext FROM push_devices WHERE user_id = $1 ORDER BY created_at, id
+`
+
+type ListPushDeviceSecretsForUserRow struct {
+	ID               uuid.UUID
+	EndpointHash     []byte
+	SealedKeyID      string
+	SealedCiphertext []byte
+}
+
+func (q *Queries) ListPushDeviceSecretsForUser(ctx context.Context, userID uuid.UUID) ([]ListPushDeviceSecretsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listPushDeviceSecretsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPushDeviceSecretsForUserRow{}
+	for rows.Next() {
+		var i ListPushDeviceSecretsForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EndpointHash,
+			&i.SealedKeyID,
+			&i.SealedCiphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPushDevicesForUser = `-- name: ListPushDevicesForUser :many
+SELECT id, host, user_agent, created_at FROM push_devices WHERE user_id = $1 ORDER BY created_at, id
+`
+
+type ListPushDevicesForUserRow struct {
+	ID        uuid.UUID
+	Host      string
+	UserAgent string
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListPushDevicesForUser(ctx context.Context, userID uuid.UUID) ([]ListPushDevicesForUserRow, error) {
+	rows, err := q.db.Query(ctx, listPushDevicesForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPushDevicesForUserRow{}
+	for rows.Next() {
+		var i ListPushDevicesForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.UserAgent,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnreachableToAlertForUser = `-- name: ListUnreachableToAlertForUser :many
 SELECT id, coalesce(settings->>'email', name)::text AS summary
 FROM storage_connections
@@ -342,4 +458,44 @@ func (q *Queries) UpsertAlertTarget(ctx context.Context, arg UpsertAlertTargetPa
 		arg.Host,
 	)
 	return err
+}
+
+const upsertPushDevice = `-- name: UpsertPushDevice :one
+INSERT INTO push_devices (user_id, endpoint_hash, host, user_agent, sealed_key_id, sealed_ciphertext)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (endpoint_hash) DO UPDATE
+SET user_id = excluded.user_id,
+    host = excluded.host,
+    user_agent = excluded.user_agent,
+    sealed_key_id = excluded.sealed_key_id,
+    sealed_ciphertext = excluded.sealed_ciphertext
+RETURNING id, created_at
+`
+
+type UpsertPushDeviceParams struct {
+	UserID           uuid.UUID
+	EndpointHash     []byte
+	Host             string
+	UserAgent        string
+	SealedKeyID      string
+	SealedCiphertext []byte
+}
+
+type UpsertPushDeviceRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) UpsertPushDevice(ctx context.Context, arg UpsertPushDeviceParams) (UpsertPushDeviceRow, error) {
+	row := q.db.QueryRow(ctx, upsertPushDevice,
+		arg.UserID,
+		arg.EndpointHash,
+		arg.Host,
+		arg.UserAgent,
+		arg.SealedKeyID,
+		arg.SealedCiphertext,
+	)
+	var i UpsertPushDeviceRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
 }

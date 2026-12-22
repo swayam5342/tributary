@@ -94,11 +94,13 @@ type Sender struct {
 	nets    []netip.Prefix
 	guarded *http.Client
 	open    *http.Client
+	// pushService says which hosts a push device's address may name. Tests widen it.
+	pushService func(host string) bool
 }
 
 // NewSender allows the named hosts and the addresses in nets as well as the public internet.
 func NewSender(hosts []string, nets []netip.Prefix) *Sender {
-	s := &Sender{hosts: map[string]bool{}, nets: nets}
+	s := &Sender{hosts: map[string]bool{}, nets: nets, pushService: knownPushService}
 	for _, host := range hosts {
 		s.hosts[strings.ToLower(host)] = true
 	}
@@ -207,17 +209,24 @@ func (s *Sender) Send(ctx context.Context, kind Kind, raw string, m Message) err
 	if err != nil {
 		return err
 	}
+	headers := http.Header{"Content-Type": {contentType}}
+	if kind == KindNtfy {
+		// ntfy reads headers encoded this way, which keeps a name with accents intact.
+		headers.Set("Title", mime.BEncoding.Encode("utf-8", oneLine(m.Title)))
+		headers.Set("Tags", "warning")
+	}
+	return s.post(ctx, u, body, headers)
+}
+
+// post sends body to an address Check has accepted, through the guarded client unless
+// the admin allowed its host by name.
+func (s *Sender) post(ctx context.Context, u *url.URL, body []byte, headers http.Header) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return ErrInvalidAddress
 	}
-	req.Header.Set("Content-Type", contentType)
+	req.Header = headers
 	req.Header.Set("User-Agent", "Tributary")
-	if kind == KindNtfy {
-		// ntfy reads headers encoded this way, which keeps a name with accents intact.
-		req.Header.Set("Title", mime.BEncoding.Encode("utf-8", oneLine(m.Title)))
-		req.Header.Set("Tags", "warning")
-	}
 	client := s.guarded
 	if s.allowedHost(u.Hostname()) {
 		client = s.open

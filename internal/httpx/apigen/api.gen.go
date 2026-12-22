@@ -759,6 +759,33 @@ type PoolAccount struct {
 	UsedBytes     int64 `json:"used_bytes"`
 }
 
+// PushDevice defines model for PushDevice.
+type PushDevice struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Host The push service the device uses. The rest of its address stays on the server.
+	Host      string             `json:"host"`
+	Id        openapi_types.UUID `json:"id"`
+	UserAgent string             `json:"user_agent"`
+}
+
+// PushDevices defines model for PushDevices.
+type PushDevices struct {
+	Devices []PushDevice `json:"devices"`
+
+	// PublicKey The server's VAPID key, base64url, for PushManager's applicationServerKey.
+	PublicKey string `json:"public_key"`
+}
+
+// PushSubscription defines model for PushSubscription.
+type PushSubscription struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		Auth   string `json:"auth"`
+		P256dh string `json:"p256dh"`
+	} `json:"keys"`
+}
+
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
 	Codes []string `json:"codes"`
@@ -1096,6 +1123,9 @@ type ResetUserPasswordJSONRequestBody = NewPassword
 // SetAlertsJSONRequestBody defines body for SetAlerts for application/json ContentType.
 type SetAlertsJSONRequestBody = AlertInput
 
+// AddPushDeviceJSONRequestBody defines body for AddPushDevice for application/json ContentType.
+type AddPushDeviceJSONRequestBody = PushSubscription
+
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyInput
 
@@ -1197,7 +1227,16 @@ type ServerInterface interface {
 	// SetAlerts Send alerts to a service
 	// (PUT /api/v1/alerts)
 	SetAlerts(w http.ResponseWriter, r *http.Request)
-	// TestAlerts Send a test alert to the saved address
+	// GetPushDevices The devices that show the signed-in user's alerts as notifications
+	// (GET /api/v1/alerts/push)
+	GetPushDevices(w http.ResponseWriter, r *http.Request)
+	// AddPushDevice Show alerts as notifications on this browser
+	// (POST /api/v1/alerts/push)
+	AddPushDevice(w http.ResponseWriter, r *http.Request)
+	// RemovePushDevice Stop showing alerts on a device
+	// (DELETE /api/v1/alerts/push/{id})
+	RemovePushDevice(w http.ResponseWriter, r *http.Request, id Id)
+	// TestAlerts Send a test alert to the saved address and every device
 	// (POST /api/v1/alerts/test)
 	TestAlerts(w http.ResponseWriter, r *http.Request)
 	// ListAPIKeys List the signed-in user's API keys
@@ -1509,7 +1548,25 @@ func (_ Unimplemented) SetAlerts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// TestAlerts Send a test alert to the saved address
+// GetPushDevices The devices that show the signed-in user's alerts as notifications
+// (GET /api/v1/alerts/push)
+func (_ Unimplemented) GetPushDevices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddPushDevice Show alerts as notifications on this browser
+// (POST /api/v1/alerts/push)
+func (_ Unimplemented) AddPushDevice(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemovePushDevice Stop showing alerts on a device
+// (DELETE /api/v1/alerts/push/{id})
+func (_ Unimplemented) RemovePushDevice(w http.ResponseWriter, r *http.Request, id Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// TestAlerts Send a test alert to the saved address and every device
 // (POST /api/v1/alerts/test)
 func (_ Unimplemented) TestAlerts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2227,6 +2284,60 @@ func (siw *ServerInterfaceWrapper) SetAlerts(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetAlerts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPushDevices operation middleware
+func (siw *ServerInterfaceWrapper) GetPushDevices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPushDevices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddPushDevice operation middleware
+func (siw *ServerInterfaceWrapper) AddPushDevice(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddPushDevice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemovePushDevice operation middleware
+func (siw *ServerInterfaceWrapper) RemovePushDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemovePushDevice(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4126,6 +4237,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/alerts/test", wrapper.TestAlerts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/alerts/push", wrapper.GetPushDevices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/alerts/push", wrapper.AddPushDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/alerts/push/{id}", wrapper.RemovePushDevice)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/files", wrapper.ListFolder)

@@ -47,6 +47,8 @@ const ACTIONS: Record<string, string> = {
   "folder.encryption_changed": "Changed a folder's encryption",
   "alerts.changed": "Changed where alerts go",
   "alerts.removed": "Turned off alerts",
+  "alerts.device_added": "Turned on notifications on a device",
+  "alerts.device_removed": "Turned off notifications on a device",
 };
 
 function details(event: AuditEvent): string {

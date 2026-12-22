@@ -209,6 +209,11 @@ export default function SelfHost() {
         account can't be reached or is nearly full, when files go missing, change or are damaged, and when an API key is about to expire.
       </p>
       <p>
+        They can also arrive as notifications on a phone or computer, from <strong>Notify this device</strong> on the same page. That needs
+        HTTPS, or <code>127.0.0.1</code> on the computer itself, and on an iPhone, Tributary added to the Home Screen first. Notifications go
+        through the browser's own push service, encrypted so only that device can read them, and need nothing set up on your server.
+      </p>
+      <p>
         Your server refuses to send to addresses on its own network, so an alert address can't be used to reach things that aren't public.
         To use a ntfy of your own, add <code>ALERT_ALLOWED_HOSTS</code> to <code>.env</code> with its host name, address or range, separated
         by commas. Those can use <code>http://</code> too.
@@ -240,6 +245,11 @@ export default function SelfHost() {
       <p>To update, change the version in <code>docker-compose.yml</code>, then run:</p>
       <CodeTabs samples={[{ label: "Shell", code: "docker compose pull\ndocker compose up -d" }]} />
       <p>Database changes apply by themselves when the server starts.</p>
+      <p>
+        The images are on GitHub's container registry. If your <code>docker-compose.yml</code> still says{" "}
+        <code>swayam5342/tributary-api</code> and <code>swayam5342/tributary-web</code>, from Docker Hub, put <code>ghcr.io/</code> in front
+        of both, or download the file again. Docker Hub gets no new releases.
+      </p>
       <p>
         Your files are safe in Drive, but the trash, links, users and keys live in the database. The <code>backup</code> service copies it
         into a <code>backups</code> folder once a day, starting an hour after it first runs, and keeps the last week. Copy that folder somewhere else too, along with your{" "}
