@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { DocsMenu } from "@/components/docs-menu";
-import { DOCKER_HUB, GITHUB, SiteNav } from "@/components/site";
+import { GITHUB, IMAGES, SiteNav } from "@/components/site";
 
 export type DocGroup = { title: string; items: [id: string, label: string][] };
 
@@ -59,7 +59,7 @@ export function DocsShell({
         <span>Tributary, under the MIT licence</span>
         <nav aria-label="Footer">
           <a href={GITHUB}>GitHub</a>
-          <a href={DOCKER_HUB}>Docker Hub</a>
+          <a href={IMAGES}>Images</a>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
         </nav>

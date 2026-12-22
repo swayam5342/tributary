@@ -246,6 +246,11 @@ export default function SelfHost() {
       <CodeTabs samples={[{ label: "Shell", code: "docker compose pull\ndocker compose up -d" }]} />
       <p>Database changes apply by themselves when the server starts.</p>
       <p>
+        The images are on GitHub's container registry. If your <code>docker-compose.yml</code> still says{" "}
+        <code>swayam5342/tributary-api</code> and <code>swayam5342/tributary-web</code>, from Docker Hub, put <code>ghcr.io/</code> in front
+        of both, or download the file again. Docker Hub gets no new releases.
+      </p>
+      <p>
         Your files are safe in Drive, but the trash, links, users and keys live in the database. The <code>backup</code> service copies it
         into a <code>backups</code> folder once a day, starting an hour after it first runs, and keeps the last week. Copy that folder somewhere else too, along with your{" "}
         <code>.env</code>, because a backup on the same disk doesn't survive that disk.
