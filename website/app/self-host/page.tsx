@@ -27,6 +27,7 @@ const GROUPS: DocGroup[] = [
       ["copies", "Second copies"],
       ["split", "Splitting large files"],
       ["checks", "File checks"],
+      ["alerts", "Alerts"],
       ["admin", "Admin commands"],
       ["update", "Update and back up"],
     ],
@@ -195,6 +196,19 @@ export default function SelfHost() {
         or turn it off. Files bigger than the limit aren't checked.
       </p>
       <p>Anything found shows on the Storage page, and in a banner on the other pages.</p>
+    </section>
+
+    <section>
+      <h2 id="alerts">Alerts</h2>
+      <p>
+        Each person can have alerts sent to ntfy, Discord or any address that takes JSON, from <strong>Account</strong>. They say when an
+        account can't be reached or is nearly full, when files go missing, change or are damaged, and when an API key is about to expire.
+      </p>
+      <p>
+        Your server refuses to send to addresses on its own network, so an alert address can't be used to reach things that aren't public.
+        To use a ntfy of your own, add <code>ALERT_ALLOWED_HOSTS</code> to <code>.env</code> with its host name, address or range, separated
+        by commas. Those can use <code>http://</code> too.
+      </p>
     </section>
 
     <section>

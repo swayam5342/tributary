@@ -63,6 +63,7 @@
     uploads: [],
     shares: [],
     keys: [],
+    alerts: { configured: false },
     settings: {
       max_upload_bytes: 10 * GB, google_links_enabled: true, file_checks_enabled: true,
       file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
@@ -303,11 +304,25 @@
     ["DELETE", /^\/api\/v1\/auth\/sessions\/[^/]+$/, () => done()],
     ["GET", /^\/api\/v1\/auth\/api-keys$/, () => ok(state.keys)],
     ["POST", /^\/api\/v1\/auth\/api-keys$/, (_, body) => {
-      const key = { id: newId(), name: body.name, prefix: "dxt_demo", scopes: body.scopes, created_at: now(), last_used_at: null };
+      const days = body.expires_in_days;
+      const key = {
+        id: newId(), name: body.name, prefix: "dxt_demo", scopes: body.scopes, created_at: now(), last_used_at: null,
+        folder_id: body.folder_id ?? null, folder_name: folders.find((f) => f.id === body.folder_id)?.name ?? null, expires_at: days ? earlier(-days) : null,
+      };
       state.keys.push(key);
       return ok({ key, token: "dxt_demo_this_key_only_works_in_the_demo" }, 201);
     }],
     ["DELETE", /^\/api\/v1\/auth\/api-keys\/([^/]+)$/, ([, id]) => { state.keys = state.keys.filter((k) => k.id !== id); return done(); }],
+
+    ["GET", /^\/api\/v1\/alerts$/, () => ok(state.alerts)],
+    ["PUT", /^\/api\/v1\/alerts$/, (_, body) => {
+      let host;
+      try { host = new URL(body.url).host; } catch { return refused("Choose ntfy, Discord or JSON, and an https:// address."); }
+      state.alerts = { configured: true, kind: body.kind, host };
+      return ok(state.alerts);
+    }],
+    ["DELETE", /^\/api\/v1\/alerts$/, () => { state.alerts = { configured: false }; return done(); }],
+    ["POST", /^\/api\/v1\/alerts\/test$/, () => refused("The demo doesn't send alerts.")],
 
     ["GET", /^\/api\/v1\/storage\/connections$/, () => ok(accounts.map(publicAccount))],
     ["GET", /^\/api\/v1\/storage\/pool$/, () => ok(pool())],
