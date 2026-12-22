@@ -15,6 +15,18 @@
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }
 
+  // The browser's bar, and an installed app's, takes the page's ground colour. The two
+  // match --background in web/src/theme.css. theme.ts changes the theme too, so this
+  // follows the attribute rather than either of them.
+  function paintBar() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", document.documentElement.dataset.theme === "dark" ? "#000000" : "#f2f2f2");
+    }
+  }
+
   apply();
   query.addEventListener("change", apply);
+  paintBar();
+  new MutationObserver(paintBar).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 })();

@@ -15,7 +15,7 @@ import {
   registerRoute,
   signInRoute,
 } from "@/features/auth/routes";
-import { duplicatesRoute, filesRoute, linksRoute, recentRoute, starredRoute, trashRoute } from "@/features/files/routes";
+import { duplicatesRoute, filesRoute, incomingRoute, linksRoute, recentRoute, starredRoute, trashRoute } from "@/features/files/routes";
 import { storageRoute } from "@/features/storage/routes";
 
 import { rootRoute } from "./root-route";
@@ -37,6 +37,7 @@ export const router = createRouter({
       trashRoute,
       linksRoute,
       duplicatesRoute,
+      incomingRoute,
       storageRoute,
       accountRoute,
       adminSettingsRoute,
