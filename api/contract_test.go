@@ -49,10 +49,10 @@ func TestSchemaTSMatchesTheContract(t *testing.T) {
 	ts := stripComments(string(src))
 
 	// Every operation in one is in the other, apart from the ones listed above.
-	tsOps := map[string]bool{}
+	tsOps := map[string]string{}
 	for _, path := range members(t, block(t, ts, "export interface paths {")) {
 		for _, op := range members(t, inner(t, path.typ)) {
-			tsOps[strings.ToUpper(op.name)+" "+path.name] = true
+			tsOps[strings.ToUpper(op.name)+" "+path.name] = op.typ
 		}
 	}
 	var problems []string
@@ -63,11 +63,15 @@ func TestSchemaTSMatchesTheContract(t *testing.T) {
 			}
 			op := strings.ToUpper(m) + " " + path
 			_, skipped := notInTheClient[op]
+			tsOp, inTS := tsOps[op]
 			switch {
-			case tsOps[op] && skipped:
+			case inTS && skipped:
 				problems = append(problems, op+": in schema.ts and in notInTheClient; take it off the list")
-			case !tsOps[op] && !skipped:
+			case !inTS && !skipped:
 				problems = append(problems, op+": in openapi.yaml but not schema.ts")
+			case inTS:
+				opSpec, _ := ops[m].(map[string]any)
+				problems = append(problems, compareBody(t, op, opSpec, tsOp, spec.Components.Schemas)...)
 			}
 			delete(tsOps, op)
 		}
@@ -97,6 +101,45 @@ func TestSchemaTSMatchesTheContract(t *testing.T) {
 	for _, p := range problems {
 		t.Error(p)
 	}
+}
+
+// compareBody checks an operation's JSON request body. schema.ts names it as the
+// first argument of JsonOperation or IdJsonOperation, or writes the operation out
+// with a requestBody member.
+func compareBody(t *testing.T, op string, spec map[string]any, tsOp string, schemas map[string]map[string]any) []string {
+	t.Helper()
+	var body string
+	if name, args, ok := strings.Cut(tsOp, "<"); ok && (name == "JsonOperation" || name == "IdJsonOperation") {
+		body = strings.TrimSpace(split(strings.TrimSuffix(args, ">"), ',')[0])
+	} else if strings.HasPrefix(tsOp, "{") {
+		for _, m := range members(t, inner(t, tsOp)) {
+			if m.name == "requestBody" && m.typ != "never" {
+				if b, ok := strings.CutPrefix(m.typ, "JsonRequest<"); ok {
+					body = strings.TrimSuffix(b, ">")
+				} else {
+					body = m.typ
+				}
+			}
+		}
+	}
+	reqBody, _ := spec["requestBody"].(map[string]any)
+	content, _ := reqBody["content"].(map[string]any)
+	jsonBody, _ := content["application/json"].(map[string]any)
+	want, _ := jsonBody["schema"].(map[string]any)
+	switch {
+	case want == nil && body == "":
+		return nil
+	case want == nil:
+		return []string{op + ": schema.ts has a JSON body, openapi.yaml has none"}
+	case body == "":
+		return []string{op + ": openapi.yaml has a JSON body, schema.ts has none"}
+	}
+	// A body schema.ts writes inline is checked against the schema the contract names.
+	if ref, ok := want["$ref"].(string); ok && strings.HasPrefix(body, "{") {
+		name := strings.TrimPrefix(ref, "#/components/schemas/")
+		return compare(op+" body ("+name+")", schemas[name], body)
+	}
+	return compare(op+" body", want, body)
 }
 
 // compare checks a TypeScript type against a schema from the contract.
@@ -158,8 +201,11 @@ func compare(where string, schema map[string]any, ts string) []string {
 	case "object", "":
 		props, _ := schema["properties"].(map[string]any)
 		if props == nil {
-			if !strings.HasPrefix(ts, "Record<") {
-				return fail("an object of any keys")
+			if free, _ := schema["additionalProperties"].(bool); !free {
+				return fail("an object this test can't read yet; teach it")
+			}
+			if ts != "Record<string, unknown>" {
+				return fail("Record<string, unknown>")
 			}
 			return problems
 		}
