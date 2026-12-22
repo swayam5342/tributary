@@ -4,7 +4,7 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
-## Unreleased
+## 0.3.0 (22 December 2026)
 
 ### Added
 
@@ -28,7 +28,7 @@
 
 ### Upgrading
 
-The database changes apply by themselves when the server starts. In `docker-compose.yml`, put `ghcr.io/` in front of both image names as well as changing the version, or download the file again, then run `docker compose pull` and `docker compose up -d`.
+The database changes apply by themselves when the server starts. In `docker-compose.yml`, change both images to `ghcr.io/swayam5342/tributary-api:0.3.0` and `ghcr.io/swayam5342/tributary-web:0.3.0`, or download the file again, then run `docker compose pull` and `docker compose up -d`.
 
 ## 0.2.1 (6 December 2026)
 
