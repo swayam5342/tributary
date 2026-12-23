@@ -34,6 +34,34 @@ export interface MenuEntry {
   label: string;
   icon: LucideIcon;
   run: () => void;
+  /** Why it can't be done. The entry stays in the menu, dimmed, so the reason can be read. */
+  reason?: string;
+}
+
+/**
+ * An entry with a reason stays focusable rather than `disabled`, which Radix skips, so a
+ * keyboard or screen reader reaches the reason too. Choosing it keeps the menu open.
+ */
+function entryProps({ run, reason }: MenuEntry) {
+  return reason
+    ? { "aria-disabled": true, className: "items-start text-muted-foreground", onSelect: (event: Event) => event.preventDefault() }
+    : { onSelect: run };
+}
+
+function EntryBody({ label, icon: Icon, reason }: MenuEntry) {
+  return (
+    <>
+      <Icon />
+      {reason ? (
+        <span className="grid max-w-60 gap-0.5">
+          {label}
+          <span className="text-xs text-faint">{reason}</span>
+        </span>
+      ) : (
+        label
+      )}
+    </>
+  );
 }
 
 const SHOW_ON_TOUCH = "[@media(hover:none)]:opacity-100";
@@ -175,10 +203,9 @@ function StarBadge({ className }: { className?: string }) {
 function RightClickMenu({ entries }: { entries: MenuEntry[] }) {
   return (
     <ContextMenuContent>
-      {entries.map(({ label, icon: Icon, run }) => (
-        <ContextMenuItem key={label} onSelect={run}>
-          <Icon />
-          {label}
+      {entries.map((entry) => (
+        <ContextMenuItem key={entry.label} {...entryProps(entry)}>
+          <EntryBody {...entry} />
         </ContextMenuItem>
       ))}
     </ContextMenuContent>
@@ -195,10 +222,9 @@ function DotsMenu({ label, entries, className }: { label: string; entries: MenuE
         <MoreVertical className="size-[18px]" />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        {entries.map(({ label: entry, icon: Icon, run }) => (
-          <DropdownMenuItem key={entry} onSelect={run}>
-            <Icon />
-            {entry}
+        {entries.map((entry) => (
+          <DropdownMenuItem key={entry.label} {...entryProps(entry)}>
+            <EntryBody {...entry} />
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

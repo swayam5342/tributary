@@ -109,6 +109,20 @@ function download(file: File) {
   save(contentUrl(file.id, false));
 }
 
+/** Why a file can't have a Google link, matching what the server refuses. */
+function noLinkReason(file: File): string | undefined {
+  if (file.external) {
+    return "It's your own Drive file, and it may already have a link you made.";
+  }
+  if (file.encrypted) {
+    return "Google would hand out the encrypted bytes.";
+  }
+  if (file.parts > 0) {
+    return "It's split across accounts, so no one account has all of it.";
+  }
+  return undefined;
+}
+
 function Browser({
   folderId,
   query,
@@ -449,7 +463,7 @@ function Browser({
       // file is in several, so it has no one account to move from.
       ...(canChangeAccount && !file.external && !shared && !split ? [toAccount] : []),
       ...(file.external ? [] : copyEntry(item, file.keep_copy)),
-      ...((links?.enabled || shared) && !file.external && !file.encrypted && !split ? [linkEntry] : []),
+      ...(links?.enabled || shared ? [{ ...linkEntry, reason: noLinkReason(file) }] : []),
       { label: "Move to trash", icon: Trash2, run: () => setAction({ type: "trash", items: [item], name: file.name }) },
     ];
   }
