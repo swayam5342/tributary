@@ -82,6 +82,26 @@ function SplitFiles({ enabled }: { enabled: boolean }) {
   );
 }
 
+function UpdateCheck({ enabled }: { enabled: boolean }) {
+  const update = useUpdateSettings();
+  return (
+    <section aria-label="Update check" className="space-y-3 rounded-2xl bg-card p-4">
+      <div>
+        <h2 className="font-semibold">Checking for updates is {enabled ? "on" : "off"}</h2>
+        <p className="text-sm text-muted-foreground">
+          The status page says when a newer version is out. To know, the server asks GitHub for the latest release, at
+          most once a day and only while the status page is open. It sends nothing about you or your files, but
+          GitHub sees the server's address.
+        </p>
+      </div>
+      <FormError message={update.error?.message} />
+      <Button variant="soft" disabled={update.isPending} onClick={() => update.mutate({ update_check_enabled: !enabled })}>
+        {enabled ? "Turn off the update check" : "Turn on the update check"}
+      </Button>
+    </section>
+  );
+}
+
 function FileChecks({ enabled, hours, megabytes }: { enabled: boolean; hours: number; megabytes: number }) {
   const [everyHours, setEveryHours] = useState(String(hours));
   const [limit, setLimit] = useState(String(megabytes));
@@ -166,6 +186,7 @@ export function SettingsPage() {
           megabytes={settings.file_check_limit_mb}
         />
       )}
+      {settings && <UpdateCheck enabled={settings.update_check_enabled} />}
     </div>
   );
 }

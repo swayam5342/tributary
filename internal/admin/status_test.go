@@ -34,7 +34,7 @@ func TestStatus(t *testing.T) {
 	}
 	store := NewStore(pool)
 	health := storage.Health{Accounts: 3, UsedBytes: 42}
-	service := NewService(store, fakeHealth{health: health}, nil)
+	service := NewService(store, fakeHealth{health: health}, nil, nil)
 
 	t.Run("a job that hasn't run isn't listed", func(t *testing.T) {
 		got, err := service.Status(ctx)
@@ -62,7 +62,7 @@ func TestStatus(t *testing.T) {
 	})
 
 	t.Run("a failure reading account health is an error", func(t *testing.T) {
-		failing := NewService(store, fakeHealth{err: errors.New("no")}, nil)
+		failing := NewService(store, fakeHealth{err: errors.New("no")}, nil, nil)
 		if _, err := failing.Status(ctx); err == nil {
 			t.Error("error = nil")
 		}
@@ -76,7 +76,7 @@ func TestAuditLog(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 	store := NewStore(pool)
-	service := NewService(store, nil, nil)
+	service := NewService(store, nil, nil, nil)
 
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ('00000000-0000-0000-0000-000000000001', 'actor@example.org')`); err != nil {
 		t.Fatalf("seed user: %v", err)
@@ -176,7 +176,7 @@ func TestRunJob(t *testing.T) {
 		PublicOrigin: "https://files.example.org",
 		Sessions:     adminOnly{},
 		Auth:         apigen.Unimplemented{},
-		Admin:        NewHandler(NewService(store, fakeHealth{}, fakeJobs{&started}), logger),
+		Admin:        NewHandler(NewService(store, fakeHealth{}, fakeJobs{&started}, nil), logger),
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
 		Alerts:       apigen.Unimplemented{},
@@ -231,7 +231,7 @@ func TestAuditHandler(t *testing.T) {
 		PublicOrigin: "https://files.example.org",
 		Sessions:     adminOnly{},
 		Auth:         apigen.Unimplemented{},
-		Admin:        NewHandler(NewService(store, fakeHealth{}, nil), logger),
+		Admin:        NewHandler(NewService(store, fakeHealth{}, nil, nil), logger),
 		Storage:      apigen.Unimplemented{},
 		Files:        apigen.Unimplemented{},
 		Alerts:       apigen.Unimplemented{},

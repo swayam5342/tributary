@@ -845,7 +845,16 @@ type ServerStatus struct {
 	Accounts int64 `json:"accounts"`
 
 	// Jobs Only jobs that have finished at least once.
-	Jobs                []JobRun             `json:"jobs"`
+	Jobs []JobRun `json:"jobs"`
+
+	// LatestRelease A newer release than this server, or null when there's none, the check is off or GitHub couldn't be reached.
+	LatestRelease *struct {
+		// Url Its release notes on GitHub.
+		Url string `json:"url"`
+
+		// Version Such as 0.3.1.
+		Version string `json:"version"`
+	} `json:"latest_release"`
 	UnreachableAccounts []UnreachableAccount `json:"unreachable_accounts"`
 
 	// UsedBytes Space used across them, as of the last quota sync.
@@ -887,6 +896,9 @@ type Settings struct {
 
 	// SplitFilesEnabled Whether a file no one account has room for can be split across accounts. Off until the admin says, because a split file is lost if any one of its accounts is.
 	SplitFilesEnabled bool `json:"split_files_enabled"`
+
+	// UpdateCheckEnabled Whether the status page asks GitHub for the latest release, at most once a day. On until the admin says, and the only call the server makes to the outside on its own.
+	UpdateCheckEnabled bool `json:"update_check_enabled"`
 }
 
 // SettingsUpdate Only the fields present are changed.
@@ -897,6 +909,7 @@ type SettingsUpdate struct {
 	GoogleLinksEnabled  *bool  `json:"google_links_enabled,omitempty"`
 	MaxUploadBytes      *int64 `json:"max_upload_bytes,omitempty"`
 	SplitFilesEnabled   *bool  `json:"split_files_enabled,omitempty"`
+	UpdateCheckEnabled  *bool  `json:"update_check_enabled,omitempty"`
 }
 
 // Share A public Google link on one file.

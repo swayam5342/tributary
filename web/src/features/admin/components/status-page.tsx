@@ -113,6 +113,19 @@ export function StatusPage() {
             Version {status.version}, {formatBytes(status.used_bytes)} used across {accounts}
           </p>
         )}
+        {status?.latest_release && (
+          <p>
+            Version {status.latest_release.version} is out.{" "}
+            <a
+              href={status.latest_release.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+            >
+              Read what's new
+            </a>
+          </p>
+        )}
       </div>
       {isPending && <p className="text-muted-foreground">Loading…</p>}
       {isError && <FormError message="Status couldn't be loaded. Reload the page to try again." />}

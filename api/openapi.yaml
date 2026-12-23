@@ -2469,8 +2469,13 @@ components:
             $ref: "#/components/schemas/File"
     Settings:
       type: object
-      required: [max_upload_bytes, google_links_enabled, file_checks_enabled, file_check_every_hours, file_check_limit_mb, split_files_enabled]
+      required: [max_upload_bytes, google_links_enabled, file_checks_enabled, file_check_every_hours, file_check_limit_mb, split_files_enabled, update_check_enabled]
       properties:
+        update_check_enabled:
+          type: boolean
+          description: >
+            Whether the status page asks GitHub for the latest release, at most once a day. On
+            until the admin says, and the only call the server makes to the outside on its own.
         split_files_enabled:
           type: boolean
           description: >
@@ -2509,6 +2514,8 @@ components:
           type: integer
         file_check_limit_mb:
           type: integer
+        update_check_enabled:
+          type: boolean
     ManagedUser:
       type: object
       description: An account as the admin sees it. It says nothing about the person's files.
@@ -2567,11 +2574,25 @@ components:
           format: date-time
     ServerStatus:
       type: object
-      required: [version, jobs, accounts, used_bytes, unreachable_accounts]
+      required: [version, latest_release, jobs, accounts, used_bytes, unreachable_accounts]
       properties:
         version:
           type: string
           description: The version this server is running.
+        latest_release:
+          description: >
+            A newer release than this server, or null when there's none, the check is off or
+            GitHub couldn't be reached.
+          type: object
+          nullable: true
+          required: [version, url]
+          properties:
+            version:
+              type: string
+              description: Such as 0.3.1.
+            url:
+              type: string
+              description: Its release notes on GitHub.
         jobs:
           type: array
           description: Only jobs that have finished at least once.

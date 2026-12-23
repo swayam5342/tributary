@@ -98,7 +98,7 @@ func run() error {
 		return err
 	}
 
-	adminService := admin.NewService(settings, storageService, runner)
+	adminService := admin.NewService(settings, storageService, runner, admin.NewGitHubReleases())
 	router := httpx.NewRouter(httpx.Deps{
 		Logger:         logger,
 		DB:             pool,

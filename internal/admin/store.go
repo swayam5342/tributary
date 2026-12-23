@@ -25,6 +25,7 @@ const (
 	settingFileCheckHours = "file_check_every_hours"
 	settingFileCheckMB    = "file_check_limit_mb"
 	settingFileCheckRun   = "file_check_last_run"
+	settingUpdateCheck    = "update_check_enabled"
 	// A little, now and then: a full read of everything isn't worth anyone's internet allowance.
 	defaultFileCheckHours = 6
 	defaultFileCheckMB    = 200
@@ -122,6 +123,13 @@ func (s *Store) SplitFilesEnabled(ctx context.Context) (bool, error) {
 // may not want to spend.
 func (s *Store) FileChecksEnabled(ctx context.Context) (bool, error) {
 	return readSetting(ctx, s, settingFileChecks, true)
+}
+
+// UpdateCheckEnabled says whether the status page asks GitHub for the latest release.
+// It's on unless the admin says otherwise, because people who host it themselves rarely
+// look for updates, and it's the one call to the outside the server makes on its own.
+func (s *Store) UpdateCheckEnabled(ctx context.Context) (bool, error) {
+	return readSetting(ctx, s, settingUpdateCheck, true)
 }
 
 // FileCheckHours says how long the file check waits between runs.

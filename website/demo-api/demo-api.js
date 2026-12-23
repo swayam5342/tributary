@@ -66,7 +66,7 @@
     alerts: { configured: false },
     settings: {
       max_upload_bytes: 10 * GB, google_links_enabled: true, file_checks_enabled: true,
-      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
+      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true, update_check_enabled: true,
     },
     jobs: Object.fromEntries(
       ["file_sync", "file_transfers", "share_expiry", "file_check", "alerts", "quota_sync", "session_cleanup", "upload_cleanup"]
@@ -486,6 +486,7 @@
     ["PATCH", /^\/api\/v1\/admin\/settings$/, (_, body) => { Object.assign(state.settings, body); return ok(state.settings); }],
     ["GET", /^\/api\/v1\/admin\/status$/, () => ok({
       version: "demo",
+      latest_release: null,
       jobs: Object.entries(state.jobs).map(([name, finished_at]) => ({ name, finished_at, succeeded: true })),
       accounts: people.reduce((sum, p) => sum + p.linked_accounts, 0),
       used_bytes: accounts.reduce((sum, a) => sum + used(a), 0) + 61 * GB,

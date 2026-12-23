@@ -34,6 +34,7 @@ type Settings struct {
 	FileChecks     bool
 	FileCheckHours int
 	FileCheckMB    int
+	UpdateCheck    bool
 }
 
 // Update is a change to Settings. Fields left nil stay as they are.
@@ -44,6 +45,7 @@ type Update struct {
 	FileChecks     *bool
 	FileCheckHours *int
 	FileCheckMB    *int
+	UpdateCheck    *bool
 }
 
 // ErrUnknownJob means there's no background job by that name.
@@ -63,14 +65,16 @@ type AccountHealth interface {
 // Service holds the rules for instance-wide settings and maintenance. Only the
 // admin route group calls it, so it does no access checks of its own.
 type Service struct {
-	store  *Store
-	health AccountHealth
-	jobs   JobRunner
+	store    *Store
+	health   AccountHealth
+	jobs     JobRunner
+	releases ReleaseSource
 }
 
-// NewService returns a Service backed by store.
-func NewService(store *Store, health AccountHealth, jobs JobRunner) *Service {
-	return &Service{store: store, health: health, jobs: jobs}
+// NewService returns a Service backed by store. Without releases, the status page says
+// nothing about updates.
+func NewService(store *Store, health AccountHealth, jobs JobRunner, releases ReleaseSource) *Service {
+	return &Service{store: store, health: health, jobs: jobs, releases: releases}
 }
 
 // RunJob starts a background job now, and records who asked.
@@ -116,7 +120,14 @@ func readSettings(ctx context.Context, store *Store) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	return Settings{MaxUploadBytes: limit, GoogleLinks: links, SplitFiles: split, FileChecks: checks, FileCheckHours: hours, FileCheckMB: megabytes}, nil
+	updates, err := store.UpdateCheckEnabled(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{
+		MaxUploadBytes: limit, GoogleLinks: links, SplitFiles: split, FileChecks: checks,
+		FileCheckHours: hours, FileCheckMB: megabytes, UpdateCheck: updates,
+	}, nil
 }
 
 // UpdateSettings saves new settings and records who changed them.
@@ -148,6 +159,9 @@ func (s *Service) UpdateSettings(ctx context.Context, actor uuid.UUID, ip string
 	}
 	if next.FileCheckMB != nil {
 		changes[settingFileCheckMB] = *next.FileCheckMB
+	}
+	if next.UpdateCheck != nil {
+		changes[settingUpdateCheck] = *next.UpdateCheck
 	}
 
 	var saved Settings

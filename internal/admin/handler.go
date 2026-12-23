@@ -41,7 +41,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.MaxUploadBytes == nil && body.GoogleLinksEnabled == nil && body.SplitFilesEnabled == nil && body.FileChecksEnabled == nil &&
-		body.FileCheckEveryHours == nil && body.FileCheckLimitMb == nil {
+		body.FileCheckEveryHours == nil && body.FileCheckLimitMb == nil && body.UpdateCheckEnabled == nil {
 		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "The request is not valid.")
 		return
 	}
@@ -54,6 +54,7 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 			FileChecks:     body.FileChecksEnabled,
 			FileCheckHours: body.FileCheckEveryHours,
 			FileCheckMB:    body.FileCheckLimitMb,
+			UpdateCheck:    body.UpdateCheckEnabled,
 		})
 	if errors.Is(err, ErrInvalidSettings) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_settings", "Choose an upload limit between 1 MiB and 5 TiB.")
@@ -94,6 +95,16 @@ func (h *Handler) GetServerStatus(w http.ResponseWriter, r *http.Request) {
 		Accounts:            status.Health.Accounts,
 		UsedBytes:           status.Health.UsedBytes,
 		UnreachableAccounts: make([]apigen.UnreachableAccount, 0, len(status.Health.Unreachable)),
+	}
+	if status.Update != nil {
+		body.LatestRelease = &struct {
+			Url     string `json:"url"`
+			Version string `json:"version"`
+		}{Url: status.Update.URL, Version: status.Update.Version}
+	}
+	if status.UpdateErr != nil {
+		h.logger.WarnContext(r.Context(), "couldn't find the latest release",
+			"request_id", httpx.RequestID(r.Context()), "error", status.UpdateErr)
 	}
 	for _, job := range status.Jobs {
 		body.Jobs = append(body.Jobs, apigen.JobRun{Name: job.Name, FinishedAt: job.FinishedAt, Succeeded: job.Succeeded})
@@ -153,6 +164,7 @@ func toAPI(s Settings) apigen.Settings {
 		FileChecksEnabled:   s.FileChecks,
 		FileCheckEveryHours: s.FileCheckHours,
 		FileCheckLimitMb:    s.FileCheckMB,
+		UpdateCheckEnabled:  s.UpdateCheck,
 	}
 }
 
