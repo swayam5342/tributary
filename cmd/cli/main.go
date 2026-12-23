@@ -59,7 +59,7 @@ func run(args []string, out io.Writer) error {
 	return cli.Run(ctx, cli.Deps{
 		Auth: auth.NewService(auth.NewStore(pool), keyring),
 		// Starting jobs is the running server's business, so nothing here can.
-		Admin: admin.NewService(admin.NewStore(pool), storageService, nil),
+		Admin: admin.NewService(admin.NewStore(pool), storageService, nil, nil),
 		Files: files.NewService(files.NewStore(pool), storageService),
 	}, args, out)
 }

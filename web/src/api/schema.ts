@@ -196,11 +196,15 @@ export interface components {
       order: string[];
       /** The account round robin used last. */
       last_connection_id: string | null;
+      /** Whether an account past 90% has its largest files moved off, each hour, until it's under 80%. */
+      rebalance: boolean;
     };
     RoutingUpdate: {
       mode: Schemas["RoutingMode"];
       /** Accounts left out come after these, oldest first. */
       order: string[];
+      /** Left as it is when missing. */
+      rebalance?: boolean;
     };
     Pool: {
       /** Whether files can be added with Google's picker. */
@@ -242,6 +246,8 @@ export interface components {
     ServerStatus: {
       /** The version this server is running. */
       version: string;
+      /** A newer release than this server, or null when there's none, the check is off or GitHub couldn't be reached. */
+      latest_release: { version: string; url: string } | null;
       /** Only jobs that have finished at least once. */
       jobs: components["schemas"]["JobRun"][];
       /** Storage accounts linked across the whole server. */
@@ -317,6 +323,8 @@ export interface components {
       file_check_limit_mb: number;
       /** Whether a file no one account has room for can be split across accounts. */
       split_files_enabled: boolean;
+      /** Whether the status page asks GitHub for the latest release, at most once a day. */
+      update_check_enabled: boolean;
     };
     /** Only the fields present are changed. */
     SettingsUpdate: {
@@ -326,6 +334,7 @@ export interface components {
       file_check_every_hours?: number;
       file_check_limit_mb?: number;
       split_files_enabled?: boolean;
+      update_check_enabled?: boolean;
     };
     File: {
       id: string;

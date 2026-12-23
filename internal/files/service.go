@@ -139,6 +139,8 @@ type Providers interface {
 	AccountsFor(ctx context.Context, userID uuid.UUID) ([]storage.Account, error)
 	ReserveTransfers(ctx context.Context, userID uuid.UUID, request storage.TransferRequest) (int, error)
 	StopDraining(ctx context.Context, userID, id uuid.UUID) error
+	Pool(ctx context.Context, userID uuid.UUID) (storage.Pool, error)
+	RebalancingUsers(ctx context.Context) ([]uuid.UUID, error)
 }
 
 // Service holds the rules for files and folders.

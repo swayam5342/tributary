@@ -59,17 +59,17 @@
 
   const state = {
     signedIn: true,
-    routing: { mode: "most_space", order: accounts.map((a) => a.id), last: null },
+    routing: { mode: "most_space", order: accounts.map((a) => a.id), last: null, rebalance: false },
     uploads: [],
     shares: [],
     keys: [],
     alerts: { configured: false },
     settings: {
       max_upload_bytes: 10 * GB, google_links_enabled: true, file_checks_enabled: true,
-      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true,
+      file_check_every_hours: 6, file_check_limit_mb: 200, split_files_enabled: true, update_check_enabled: true,
     },
     jobs: Object.fromEntries(
-      ["file_sync", "file_transfers", "share_expiry", "file_check", "alerts", "quota_sync", "session_cleanup", "upload_cleanup"]
+      ["file_sync", "file_transfers", "share_expiry", "file_check", "alerts", "quota_sync", "rebalance", "session_cleanup", "upload_cleanup"]
         .map((name, i) => [name, new Date(Date.now() - (i + 1) * 4 * 60000).toISOString()]),
     ),
   };
@@ -126,7 +126,7 @@
     const listed = state.routing.order.filter((id) => accounts.some((a) => a.id === id));
     return [...listed, ...accounts.map((a) => a.id).filter((id) => !listed.includes(id))];
   }
-  const routingBody = () => ({ mode: state.routing.mode, order: routingOrder(), last_connection_id: state.routing.last });
+  const routingBody = () => ({ mode: state.routing.mode, order: routingOrder(), last_connection_id: state.routing.last, rebalance: state.routing.rebalance });
 
   /** Picks an account the way the server does, or says why it can't. */
   function choose(picked, size, busy = []) {
@@ -329,7 +329,7 @@
     ["GET", /^\/api\/v1\/storage\/connections$/, () => ok(accounts.map(publicAccount))],
     ["GET", /^\/api\/v1\/storage\/pool$/, () => ok(pool())],
     ["GET", /^\/api\/v1\/storage\/routing$/, () => ok(routingBody())],
-    ["PUT", /^\/api\/v1\/storage\/routing$/, (_, body) => { state.routing.mode = body.mode; state.routing.order = body.order; return ok(routingBody()); }],
+    ["PUT", /^\/api\/v1\/storage\/routing$/, (_, body) => { state.routing.mode = body.mode; state.routing.order = body.order; if (body.rebalance !== undefined) state.routing.rebalance = body.rebalance; return ok(routingBody()); }],
     ["POST", /^\/api\/v1\/storage\/google\/connect$/, () => refused("Linking a real Google account is off in this demo.")],
     ["POST", /^\/api\/v1\/storage\/connections\/[^/]+\/sync$/, () => ok({ added: 0, removed: 0 })],
     ["POST", /^\/api\/v1\/storage\/connections\/[^/]+\/test$/, () => done()],
@@ -486,6 +486,7 @@
     ["PATCH", /^\/api\/v1\/admin\/settings$/, (_, body) => { Object.assign(state.settings, body); return ok(state.settings); }],
     ["GET", /^\/api\/v1\/admin\/status$/, () => ok({
       version: "demo",
+      latest_release: null,
       jobs: Object.entries(state.jobs).map(([name, finished_at]) => ({ name, finished_at, succeeded: true })),
       accounts: people.reduce((sum, p) => sum + p.linked_accounts, 0),
       used_bytes: accounts.reduce((sum, a) => sum + used(a), 0) + 61 * GB,

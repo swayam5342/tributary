@@ -1076,3 +1076,9 @@ func (p *providers) ReserveTransfers(context.Context, uuid.UUID, storage.Transfe
 }
 
 func (p *providers) StopDraining(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+
+func (p *providers) Pool(context.Context, uuid.UUID) (storage.Pool, error) {
+	return storage.Pool{}, nil
+}
+
+func (p *providers) RebalancingUsers(context.Context) ([]uuid.UUID, error) { return nil, nil }

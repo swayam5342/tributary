@@ -284,6 +284,9 @@ type TransferRequest struct {
 	Drain  *uuid.UUID
 	Copy   bool
 	Files  []TransferFile
+	// Below, if set, is how full of its limit a target may get, such as 0.8. A file that
+	// fits nowhere under it is left where it is rather than refusing the rest.
+	Below float64
 }
 
 // Kinds of transfer, as stored.
@@ -329,8 +332,8 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 			return cmp.Compare(b.Size, a.Size)
 		})
 		for _, file := range files {
-			target, err := place(counted, file)
-			if request.Copy && (errors.Is(err, ErrStorageFull) || errors.Is(err, ErrNoOtherAccount)) {
+			target, err := place(counted, file, request.Below)
+			if (request.Copy || request.Below > 0) && (errors.Is(err, ErrStorageFull) || errors.Is(err, ErrNoOtherAccount)) {
 				continue
 			}
 			if err != nil {
@@ -356,8 +359,9 @@ func (s *Service) ReserveTransfers(ctx context.Context, userID uuid.UUID, reques
 }
 
 // place takes the account with the most room that isn't where the file already is,
-// and counts the file as being there.
-func place(counted []probed, file TransferFile) (uuid.UUID, error) {
+// and counts the file as being there. A below above zero keeps a target under that
+// share of its limit.
+func place(counted []probed, file TransferFile, below float64) (uuid.UUID, error) {
 	slices.SortStableFunc(counted, moreRoomFirst)
 	other := false
 	for i := range counted {
@@ -365,7 +369,11 @@ func place(counted []probed, file TransferFile) (uuid.UUID, error) {
 			continue
 		}
 		other = true
-		if hasRoom(counted[i].quota, file.Size) {
+		quota := counted[i].quota
+		if below > 0 && quota.Limit > 0 {
+			quota.Limit = int64(float64(quota.Limit) * below)
+		}
+		if hasRoom(quota, file.Size) {
 			counted[i].quota.Used += file.Size
 			return counted[i].record.ID, nil
 		}

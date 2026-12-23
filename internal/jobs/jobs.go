@@ -30,6 +30,7 @@ const (
 	KindShareExpiry    = "share_expiry"
 	KindFileCheck      = "file_check"
 	KindAlerts         = "alerts"
+	KindRebalance      = "rebalance"
 )
 
 const (
@@ -58,6 +59,9 @@ const (
 	// Like the file sync, so a file it finds missing is told within minutes. Finding
 	// nothing to say is a few small queries.
 	alertsEvery = 5 * time.Minute
+	// Like the quota sync: an account fills over days, and each run asks Google how full
+	// the accounts of everyone who has it on are.
+	rebalanceEvery = time.Hour
 	// Its own queue, with one worker, so moves run one at a time and a long copy doesn't
 	// hold up the other jobs. Runs aren't kept unique, because a crashed one would then
 	// block the next until river rescued it. Runs that pile up behind a long one find
@@ -86,6 +90,7 @@ type Files interface {
 	RunTransfers(ctx context.Context) (files.TransferRun, error)
 	ExpireShares(ctx context.Context) (files.ShareRun, error)
 	CheckFiles(ctx context.Context, force bool) (files.CheckRun, error)
+	Rebalance(ctx context.Context) (files.RebalanceRun, error)
 }
 
 // Alerts is what the alerts job needs from the alerts feature.
@@ -149,6 +154,10 @@ func (fileCheckArgs) Kind() string { return KindFileCheck }
 type alertsArgs struct{}
 
 func (alertsArgs) Kind() string { return KindAlerts }
+
+type rebalanceArgs struct{}
+
+func (rebalanceArgs) Kind() string { return KindRebalance }
 
 type quotaSyncWorker struct {
 	river.WorkerDefaults[quotaSyncArgs]
@@ -283,6 +292,24 @@ func (w *alertsWorker) Work(ctx context.Context, _ *river.Job[alertsArgs]) error
 	return finish(ctx, w.deps, KindAlerts, err)
 }
 
+type rebalanceWorker struct {
+	river.WorkerDefaults[rebalanceArgs]
+	deps Deps
+}
+
+func (w *rebalanceWorker) Timeout(*river.Job[rebalanceArgs]) time.Duration {
+	return jobTimeout
+}
+
+func (w *rebalanceWorker) Work(ctx context.Context, _ *river.Job[rebalanceArgs]) error {
+	run, err := w.deps.Files.Rebalance(ctx)
+	if run.Queued > 0 {
+		w.deps.Logger.InfoContext(ctx, "rebalancing queued moves", "users", run.Users, "queued", run.Queued)
+	}
+	logFailures(ctx, w.deps, "rebalancing failed", run.Failures)
+	return finish(ctx, w.deps, KindRebalance, err)
+}
+
 func logFailures(ctx context.Context, d Deps, message string, failures []error) {
 	for _, failure := range failures {
 		d.Logger.WarnContext(ctx, message, "error", failure)
@@ -337,6 +364,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 	river.AddWorker(workers, &shareExpiryWorker{deps: d})
 	river.AddWorker(workers, &fileCheckWorker{deps: d})
 	river.AddWorker(workers, &alertsWorker{deps: d})
+	river.AddWorker(workers, &rebalanceWorker{deps: d})
 	client, err := river.NewClient(driver, &river.Config{
 		Logger: d.Logger,
 		Queues: map[string]river.QueueConfig{
@@ -353,6 +381,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 			every(fileTransfersEvery, fileTransfersArgs{}),
 			every(fileCheckEvery, fileCheckArgs{}),
 			every(alertsEvery, alertsArgs{}),
+			every(rebalanceEvery, rebalanceArgs{}),
 		},
 	})
 	if err != nil {
@@ -367,7 +396,7 @@ func Start(ctx context.Context, d Deps) (*Runner, error) {
 // RunNow starts a job straight away, alongside its schedule. A job that's already running
 // runs twice, which every job here can take.
 func (r *Runner) RunNow(ctx context.Context, name string) error {
-	for _, args := range []river.JobArgs{quotaSyncArgs{}, sessionCleanupArgs{}, uploadCleanupArgs{}, fileSyncArgs{}, fileTransfersArgs{}, shareExpiryArgs{}, fileCheckArgs{Force: true}, alertsArgs{}} {
+	for _, args := range []river.JobArgs{quotaSyncArgs{}, sessionCleanupArgs{}, uploadCleanupArgs{}, fileSyncArgs{}, fileTransfersArgs{}, shareExpiryArgs{}, fileCheckArgs{Force: true}, alertsArgs{}, rebalanceArgs{}} {
 		if args.Kind() == name {
 			if _, err := r.client.Insert(ctx, args, &river.InsertOpts{MaxAttempts: maxAttempts}); err != nil {
 				return fmt.Errorf("start job %s: %w", name, err)

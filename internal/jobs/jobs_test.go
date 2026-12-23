@@ -71,6 +71,10 @@ func (f *fakeFiles) RunTransfers(context.Context) (files.TransferRun, error) {
 	return files.TransferRun{}, nil
 }
 
+func (f *fakeFiles) Rebalance(context.Context) (files.RebalanceRun, error) {
+	return files.RebalanceRun{}, nil
+}
+
 // Runs real river against real Postgres, so it proves the wiring: migrations,
 // the schedule and the workers.
 func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
@@ -113,7 +117,7 @@ func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListJobRuns: %v", err)
 		}
-		if len(runs) == 8 {
+		if len(runs) == 9 {
 			if runs[0].Name != KindAlerts || !runs[0].Succeeded || sent.calls.Load() == 0 {
 				t.Errorf("alerts = %+v, called %d times", runs[0], sent.calls.Load())
 			}
@@ -130,14 +134,17 @@ func TestJobsRunAndRecordTheirOutcome(t *testing.T) {
 			if runs[3].Name != KindQuotaSync || runs[3].Succeeded {
 				t.Errorf("a failed job should be recorded as failed: %+v", runs[3])
 			}
-			if runs[4].Name != KindSessionCleanup || !runs[4].Succeeded {
-				t.Errorf("cleanup = %+v", runs[4])
+			if runs[4].Name != KindRebalance || !runs[4].Succeeded {
+				t.Errorf("rebalance = %+v", runs[4])
 			}
-			if runs[5].Name != KindShareExpiry || !runs[5].Succeeded {
-				t.Errorf("share expiry = %+v", runs[5])
+			if runs[5].Name != KindSessionCleanup || !runs[5].Succeeded {
+				t.Errorf("cleanup = %+v", runs[5])
 			}
-			if runs[6].Name != KindUploadCleanup || !runs[6].Succeeded {
-				t.Errorf("upload cleanup = %+v", runs[6])
+			if runs[6].Name != KindShareExpiry || !runs[6].Succeeded {
+				t.Errorf("share expiry = %+v", runs[6])
+			}
+			if runs[7].Name != KindUploadCleanup || !runs[7].Succeeded {
+				t.Errorf("upload cleanup = %+v", runs[7])
 			}
 			break
 		}

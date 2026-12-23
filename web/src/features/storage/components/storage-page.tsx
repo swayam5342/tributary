@@ -149,6 +149,22 @@ function UploadRouting() {
           })}
         </ol>
       )}
+      <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-[10px] border bg-well p-2.5">
+        <input
+          type="checkbox"
+          className="mt-1 accent-foreground"
+          checked={routing.rebalance}
+          onChange={(event) => save.mutate({ mode, order, rebalance: event.target.checked })}
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">Make room when an account is nearly full</span>
+          <span className="block text-xs text-muted-foreground">
+            Each hour, an account past 90% has its largest files moved to the one with the most room, until it's under
+            80%. No account is filled past 80%. Added files, split files and files with a Google link stay where they
+            are.
+          </span>
+        </span>
+      </label>
       <FormError message={save.error ? "That wasn't saved. Try again." : undefined} />
     </section>
   );

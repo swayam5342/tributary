@@ -479,6 +479,21 @@ func testRoutingRoutes(t *testing.T, s *server) {
 
 	wantError(t, b.send(http.MethodPut, "/api/v1/storage/routing", `{"mode":"fastest","order":[]}`), http.StatusBadRequest, httpx.CodeBadRequest)
 
+	// Rebalancing starts off, turns on, and stays as it is when a change leaves it out.
+	if got.Rebalance {
+		t.Error("rebalancing started on")
+	}
+	on := fmt.Sprintf(`{"mode":"priority","order":[%q,%q],"rebalance":true}`, second.ID, first.ID)
+	if got := decode[apigen.Routing](t, b.send(http.MethodPut, "/api/v1/storage/routing", on)); !got.Rebalance {
+		t.Errorf("routing = %+v", got)
+	}
+	if got := decode[apigen.Routing](t, b.send(http.MethodPut, "/api/v1/storage/routing", `{"mode":"most_space","order":[]}`)); !got.Rebalance {
+		t.Error("a change that left rebalancing out turned it off")
+	}
+	if theirs := decode[apigen.Routing](t, other.do(http.MethodGet, "/api/v1/storage/routing")); theirs.Rebalance {
+		t.Error("another user's rebalancing changed")
+	}
+
 	delete(b.cookies, httpx.SessionCookieName)
 	wantError(t, b.do(http.MethodGet, "/api/v1/storage/routing"), http.StatusUnauthorized, httpx.CodeUnauthorized)
 }
