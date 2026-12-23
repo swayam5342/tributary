@@ -68,7 +68,7 @@ func TestRebalance(t *testing.T) {
 	setup := func(t *testing.T, on bool) rebalanceSetup {
 		t.Helper()
 		s := rebalanceSetup{uploadFixture: newUploadFixture(t, pool)}
-		s.owner = s.uploadFixture.user(t)
+		s.owner = s.user(t)
 		fullEmail, emptyEmail := uuid.NewString()+"@example.org", uuid.NewString()+"@example.org"
 		s.full = s.link(t, s.owner, fullEmail, 1000)
 		s.fullFake = s.account(fullEmail)

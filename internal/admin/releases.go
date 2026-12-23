@@ -69,13 +69,14 @@ func (g *GitHubReleases) Latest(ctx context.Context) (Release, error) {
 }
 
 func (g *GitHubReleases) fetch(ctx context.Context) (Release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.url, nil)
+	// The address is latestReleaseURL. Only tests change it.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.url, nil) //nolint:gosec // G704: a fixed address.
 	if err != nil {
 		return Release{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "tributary")
-	resp, err := g.client.Do(req)
+	resp, err := g.client.Do(req) //nolint:gosec // G704: a fixed address.
 	if err != nil {
 		return Release{}, fmt.Errorf("ask github for the latest release: %w", err)
 	}
