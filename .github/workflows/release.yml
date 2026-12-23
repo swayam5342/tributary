@@ -2,6 +2,7 @@ name: Release images
 
 # Builds both images for amd64 and arm64 and pushes them to GitHub's container registry.
 # A v* tag starts it. Run it by hand with a tag that already exists to publish that release.
+# The newest release is also tagged latest, which docker-compose.yml for self-hosters uses.
 on:
   push:
     tags: ["v*"]
@@ -22,6 +23,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
+          # Every tag, to tell whether this is the newest release.
+          fetch-depth: 0
 
       # The tag and VERSION have to agree, or the images would say they're a different release.
       - name: Read the version
@@ -35,6 +38,11 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Publishing an older release again mustn't move latest back to it.
+          newest="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          if [ "$TAG" = "$newest" ]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -51,7 +59,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ steps.version.outputs.version }}
-          tags: ghcr.io/swayam5342/tributary-api:${{ steps.version.outputs.version }}
+          tags: |
+            ghcr.io/swayam5342/tributary-api:${{ steps.version.outputs.version }}
+            ${{ steps.version.outputs.latest && 'ghcr.io/swayam5342/tributary-api:latest' || '' }}
           push: true
 
       - name: Web image
@@ -60,5 +70,7 @@ jobs:
           context: web
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ steps.version.outputs.version }}
-          tags: ghcr.io/swayam5342/tributary-web:${{ steps.version.outputs.version }}
+          tags: |
+            ghcr.io/swayam5342/tributary-web:${{ steps.version.outputs.version }}
+            ${{ steps.version.outputs.latest && 'ghcr.io/swayam5342/tributary-web:latest' || '' }}
           push: true
