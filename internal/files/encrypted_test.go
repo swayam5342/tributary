@@ -224,7 +224,7 @@ func testTurningOnKeepsFiles(t *testing.T, f *uploadFixture) {
 	if err != nil {
 		t.Fatalf("CreateFolder: %v", err)
 	}
-	file, err := f.service.Upload(f.ctx, user, UploadInput{Name: "old.txt", FolderID: &folder.ID, Size: 5, Body: strings.NewReader("hello")})
+	file, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "old.txt", FolderID: &folder.ID, Size: 5, Body: strings.NewReader("hello")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -244,7 +244,7 @@ func testTurningOff(t *testing.T, f *uploadFixture) {
 	if _, err := f.service.SetFolderEncryption(f.ctx, user, vault.ID, false, ""); err != nil {
 		t.Fatalf("SetFolderEncryption: %v", err)
 	}
-	after, err := f.service.Upload(f.ctx, user, UploadInput{Name: "after.txt", FolderID: &vault.ID, Size: 5, Body: strings.NewReader("hello")})
+	after, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "after.txt", FolderID: &vault.ID, Size: 5, Body: strings.NewReader("hello")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -260,7 +260,7 @@ func testOneRequestEncrypted(t *testing.T, f *uploadFixture) {
 	user := f.user(t)
 	f.link(t, user, "a@gmail.com", 1<<30)
 	vault := f.vault(t, user, "Vault")
-	file, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", ContentType: "text/plain", FolderID: &vault.ID, Size: -1, Body: strings.NewReader(secretText)})
+	file, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", ContentType: "text/plain", FolderID: &vault.ID, Size: -1, Body: strings.NewReader(secretText)})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -279,7 +279,7 @@ func testEmptyEncrypted(t *testing.T, f *uploadFixture) {
 	user := f.user(t)
 	f.link(t, user, "a@gmail.com", 1<<30)
 	vault := f.vault(t, user, "Vault")
-	file, err := f.service.Upload(f.ctx, user, UploadInput{Name: "empty.txt", FolderID: &vault.ID, Size: 0, Body: strings.NewReader("")})
+	file, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "empty.txt", FolderID: &vault.ID, Size: 0, Body: strings.NewReader("")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -468,7 +468,7 @@ func testEncryptedDuplicates(t *testing.T, f *uploadFixture) {
 	f.link(t, user, "a@gmail.com", 1<<30)
 	vault := f.vault(t, user, "Vault")
 	f.sendAll(t, user, &vault.ID, "encrypted.txt", "text/plain", []byte(secretText))
-	if _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "plain.txt", Size: int64(len(secretText)), Body: strings.NewReader(secretText)}); err != nil {
+	if _, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "plain.txt", Size: int64(len(secretText)), Body: strings.NewReader(secretText)}); err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 	found, err := f.service.Duplicates(f.ctx, user)

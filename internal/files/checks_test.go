@@ -247,7 +247,7 @@ func (f *uploadFixture) lastCheckWas(t *testing.T, ago time.Duration) {
 
 func (f *uploadFixture) sized(t *testing.T, userID uuid.UUID, name string, size int) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, userID, UploadInput{Name: name, Size: int64(size), Body: bytes.NewReader(make([]byte, size))})
+	file, _, err := f.service.Upload(f.ctx, userID, UploadInput{Name: name, Size: int64(size), Body: bytes.NewReader(make([]byte, size))})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -526,7 +526,7 @@ func TestDuplicates(t *testing.T) {
 
 	put := func(owner uuid.UUID, folder *uuid.UUID, name, body string) File {
 		t.Helper()
-		file, err := f.service.Upload(ctx, owner, UploadInput{Name: name, FolderID: folder, Size: int64(len(body)), Body: strings.NewReader(body)})
+		file, _, err := f.service.Upload(ctx, owner, UploadInput{Name: name, FolderID: folder, Size: int64(len(body)), Body: strings.NewReader(body)})
 		if err != nil {
 			t.Fatalf("Upload: %v", err)
 		}

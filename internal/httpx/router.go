@@ -63,6 +63,7 @@ type FilesHandlers interface {
 	ListTrash(w http.ResponseWriter, r *http.Request)
 	EmptyTrash(w http.ResponseWriter, r *http.Request)
 	Search(w http.ResponseWriter, r *http.Request, params apigen.SearchParams)
+	MatchFiles(w http.ResponseWriter, r *http.Request, params apigen.MatchFilesParams)
 	ListUploads(w http.ResponseWriter, r *http.Request)
 	BeginUpload(w http.ResponseWriter, r *http.Request)
 	GetUpload(w http.ResponseWriter, r *http.Request, id types.UUID)

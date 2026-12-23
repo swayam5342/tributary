@@ -48,6 +48,7 @@ const READ = [
   ["Get a thumbnail", "GET /api/v1/files/{id}/thumbnail"],
   ["List the trash", "GET /api/v1/trash"],
   ["Search", "GET /api/v1/search?q=..."],
+  ["Find files with this content", "GET /api/v1/files/match?md5=...&size=..."],
 ];
 
 const WRITE = [
@@ -76,7 +77,7 @@ const ERRORS = [
   ["403", "password_change_required", "The admin set this person's password. They need to sign in and change it."],
   ["404", "not_found", "That file or folder doesn't exist, or isn't yours."],
   ["400", "invalid_name", "The name is empty or isn't allowed."],
-  ["400", "invalid_upload", "An upload needs ?name= in its address."],
+  ["400", "invalid_upload", "An upload needs ?name= in its address, and md5 only goes with on_duplicate=skip."],
   ["409", "no_storage", "No Google account is linked yet."],
   ["507", "storage_full", "No linked account has room. A file has to fit in one account, unless the admin has turned on splitting."],
   ["413", "file_too_large", "The file is over the limit the admin set."],
@@ -155,6 +156,16 @@ export default function ApiGuide() {
       <p>
         If the connection drops, this kind of upload has to start again. Names don't have to be unique, so uploading twice gives you two
         files.
+      </p>
+      <p>
+        To store something only once, add <code>on_duplicate=skip</code>. If you already have a file with the same content, by MD5 and
+        size, the answer is <code>200</code> with that file instead of <code>201</code> with a new one. The server checks with its own hash
+        after the upload. Add <code>md5</code>, the file&apos;s MD5 in hex, with a <code>Content-Length</code>, and it checks before reading
+        anything, so a file you already have isn&apos;t sent at all. Without a <code>Content-Length</code> the <code>md5</code> is ignored
+        and the whole file is sent. To ask without uploading, use <code>GET /api/v1/files/match?md5=...&amp;size=...</code>. Files in the
+        trash, empty files, files added from Drive and files with a reported problem never match, and a key limited to a folder only
+        matches inside it. Skipping returns a file that&apos;s already there, so the key needs <code>files:read</code> as well as
+        <code>files:write</code>.
       </p>
     </section>
 

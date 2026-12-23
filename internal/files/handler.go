@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -197,22 +198,87 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request, params apig
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidUpload, "An upload needs a file name.")
 		return
 	}
+	skip := params.OnDuplicate != nil && *params.OnDuplicate == apigen.Skip
+	if params.OnDuplicate != nil && !skip && *params.OnDuplicate != apigen.Keep {
+		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidUpload, "on_duplicate is keep or skip.")
+		return
+	}
+	if principal, _ := httpx.PrincipalFrom(r.Context()); skip && principal.Key != nil && !slices.Contains(principal.Key.Scopes, httpx.ScopeFilesRead) {
+		// A skip answers with a file that's already there, which is reading.
+		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "on_duplicate=skip needs the files:read scope.")
+		return
+	}
+	md5 := ""
+	if params.Md5 != nil {
+		var ok bool
+		if md5, ok = cleanMD5(*params.Md5); !ok || !skip {
+			httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidUpload, "md5 is 32 hex characters, and only goes with on_duplicate=skip.")
+			return
+		}
+	}
 	if !h.place(w, r, &params.FolderId) {
 		return
 	}
-	file, err := h.service.Upload(r.Context(), userID(r), UploadInput{
-		ConnectionID: params.ConnectionId,
-		FolderID:     params.FolderId,
-		Name:         *params.Name,
-		ContentType:  r.Header.Get("Content-Type"),
-		Size:         r.ContentLength,
-		Body:         r.Body,
+	file, created, err := h.service.Upload(r.Context(), userID(r), UploadInput{
+		ConnectionID:  params.ConnectionId,
+		FolderID:      params.FolderId,
+		Name:          *params.Name,
+		ContentType:   r.Header.Get("Content-Type"),
+		Size:          r.ContentLength,
+		Body:          r.Body,
+		SkipDuplicate: skip,
+		MD5:           md5,
+		Within:        keyFolder(r),
 	})
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, toAPIFile(file))
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, toAPIFile(file))
+}
+
+// MatchFiles implements apigen.ServerInterface.
+func (h *Handler) MatchFiles(w http.ResponseWriter, r *http.Request, params apigen.MatchFilesParams) {
+	var md5 string
+	var size int64
+	ok := params.Md5 != nil && params.Size != nil
+	if ok {
+		md5, ok = cleanMD5(*params.Md5)
+	}
+	if ok {
+		var err error
+		size, err = strconv.ParseInt(*params.Size, 10, 64)
+		ok = err == nil && size >= 0
+	}
+	if !ok {
+		httpx.WriteError(w, r, http.StatusBadRequest, httpx.CodeBadRequest, "md5 is 32 hex characters, and size is a number of bytes.")
+		return
+	}
+	files, err := h.service.Matches(r.Context(), userID(r), md5, size, keyFolder(r))
+	if err == nil {
+		// Also refuses a key whose folder is in the trash.
+		var kept Listing
+		kept, err = h.service.KeyListing(r.Context(), userID(r), keyFolder(r), Listing{Files: files})
+		files = kept.Files
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, apigen.FileList{Files: toAPIFiles(files)})
+}
+
+// cleanMD5 lowercases an MD5 given in hex, which is how accounts write them.
+func cleanMD5(raw string) (string, bool) {
+	sum := strings.ToLower(raw)
+	if len(sum) != 32 || strings.Trim(sum, "0123456789abcdef") != "" {
+		return "", false
+	}
+	return sum, true
 }
 
 // GetFile implements apigen.ServerInterface.

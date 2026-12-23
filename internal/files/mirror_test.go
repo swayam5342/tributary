@@ -48,7 +48,7 @@ func (f *uploadFixture) folder(t *testing.T, userID uuid.UUID, parent *uuid.UUID
 
 func (f *uploadFixture) put1(t *testing.T, userID uuid.UUID, folder *uuid.UUID, name string) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, userID, UploadInput{FolderID: folder, Name: name, ContentType: "text/plain", Size: 5, Body: strings.NewReader("hello")})
+	file, _, err := f.service.Upload(f.ctx, userID, UploadInput{FolderID: folder, Name: name, ContentType: "text/plain", Size: 5, Body: strings.NewReader("hello")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -224,7 +224,7 @@ func testConcurrentUploadsOneFolder(t *testing.T, f *uploadFixture) {
 	done := make(chan error, 6)
 	for range 6 {
 		go func() {
-			_, err := f.service.Upload(f.ctx, user, UploadInput{FolderID: &folder.ID, Name: "x.txt", Size: 1, Body: strings.NewReader("x")})
+			_, _, err := f.service.Upload(f.ctx, user, UploadInput{FolderID: &folder.ID, Name: "x.txt", Size: 1, Body: strings.NewReader("x")})
 			done <- err
 		}()
 	}

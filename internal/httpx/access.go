@@ -49,6 +49,7 @@ var publicRoutes = map[string]bool{
 var keyRoutes = map[string]string{
 	"GET /api/v1/files":                   ScopeFilesRead,
 	"POST /api/v1/files":                  ScopeFilesWrite,
+	"GET /api/v1/files/match":             ScopeFilesRead,
 	"GET /api/v1/files/{id}":              ScopeFilesRead,
 	"PATCH /api/v1/files/{id}":            ScopeFilesWrite,
 	"GET /api/v1/files/{id}/content":      ScopeFilesRead,

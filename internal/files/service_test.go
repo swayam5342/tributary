@@ -217,7 +217,7 @@ func upload(a account, folder *uuid.UUID, name, body string) UploadInput {
 
 func (f *fixture) put(t *testing.T, a account, folder *uuid.UUID, name string) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, a.id, upload(a, folder, name, "hello"))
+	file, _, err := f.service.Upload(f.ctx, a.id, upload(a, folder, name, "hello"))
 	if err != nil {
 		t.Fatalf("Upload(%s): %v", name, err)
 	}
@@ -366,7 +366,7 @@ func testContentTypes(t *testing.T, f *fixture) {
 	for _, tt := range tests {
 		in := upload(a, nil, "x.bin", "x")
 		in.ContentType = tt.raw
-		file, err := f.service.Upload(f.ctx, a.id, in)
+		file, _, err := f.service.Upload(f.ctx, a.id, in)
 		if err != nil {
 			t.Fatalf("Upload: %v", err)
 		}
@@ -379,7 +379,7 @@ func testContentTypes(t *testing.T, f *fixture) {
 func testNameValidation(t *testing.T, f *fixture) {
 	a := f.account(t)
 	for _, name := range []string{"", "   ", ".", "..", "a/b", `a\b`, "a\nb", "a\x00b", strings.Repeat("x", 256)} {
-		if _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, name, "x")); !errors.Is(err, ErrInvalidName) {
+		if _, _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, name, "x")); !errors.Is(err, ErrInvalidName) {
 			t.Errorf("Upload(%q): error = %v, want ErrInvalidName", name, err)
 		}
 		if _, err := f.service.CreateFolder(f.ctx, a.id, nil, name); !errors.Is(err, ErrInvalidName) {
@@ -398,7 +398,7 @@ func testNameValidation(t *testing.T, f *fixture) {
 func testUploadForeignFolder(t *testing.T, f *fixture) {
 	mine, theirs := f.account(t), f.account(t)
 	folder := f.folder(t, theirs, nil, "Theirs")
-	_, err := f.service.Upload(f.ctx, mine.id, upload(mine, &folder.ID, "x.txt", "x"))
+	_, _, err := f.service.Upload(f.ctx, mine.id, upload(mine, &folder.ID, "x.txt", "x"))
 	if !errors.Is(err, ErrFolderNotFound) {
 		t.Fatalf("error = %v, want ErrFolderNotFound", err)
 	}
@@ -415,7 +415,7 @@ func testUploadTrashedFolder(t *testing.T, f *fixture) {
 		t.Fatalf("TrashFolder: %v", err)
 	}
 	for _, id := range []uuid.UUID{parent.ID, child.ID} {
-		if _, err := f.service.Upload(f.ctx, a.id, upload(a, &id, "x.txt", "x")); !errors.Is(err, ErrFolderNotFound) {
+		if _, _, err := f.service.Upload(f.ctx, a.id, upload(a, &id, "x.txt", "x")); !errors.Is(err, ErrFolderNotFound) {
 			t.Errorf("error = %v, want ErrFolderNotFound", err)
 		}
 	}
@@ -425,7 +425,7 @@ func testUploadForeignConnection(t *testing.T, f *fixture) {
 	mine, theirs := f.account(t), f.account(t)
 	in := upload(mine, nil, "x.txt", "x")
 	in.ConnectionID = &theirs.connection
-	if _, err := f.service.Upload(f.ctx, mine.id, in); !errors.Is(err, storage.ErrConnectionNotFound) {
+	if _, _, err := f.service.Upload(f.ctx, mine.id, in); !errors.Is(err, storage.ErrConnectionNotFound) {
 		t.Fatalf("error = %v, want ErrConnectionNotFound", err)
 	}
 	if got := f.objects(t, theirs.connection); got != 0 {
@@ -460,7 +460,7 @@ func testDeclaredSizeOverLimit(t *testing.T, f *fixture) {
 	in := upload(a, nil, "big.bin", "")
 	in.Size = 11
 	in.Body = body
-	if _, err := f.service.Upload(f.ctx, a.id, in); !errors.Is(err, ErrFileTooLarge) {
+	if _, _, err := f.service.Upload(f.ctx, a.id, in); !errors.Is(err, ErrFileTooLarge) {
 		t.Fatalf("error = %v, want ErrFileTooLarge", err)
 	}
 	if body.read != 0 {
@@ -479,7 +479,7 @@ func testStreamOverLimit(t *testing.T, f *fixture) {
 	in := upload(a, nil, "big.bin", "")
 	in.Size = -1 // A chunked upload doesn't say how long it is.
 	in.Body = body
-	if _, err := f.service.Upload(f.ctx, a.id, in); !errors.Is(err, ErrFileTooLarge) {
+	if _, _, err := f.service.Upload(f.ctx, a.id, in); !errors.Is(err, ErrFileTooLarge) {
 		t.Fatalf("error = %v, want ErrFileTooLarge", err)
 	}
 	if body.read > 1<<20 {
@@ -498,7 +498,7 @@ func testExactlyAtLimit(t *testing.T, f *fixture) {
 	setLimit(t, f, 5)
 	in := upload(a, nil, "fits.txt", "hello")
 	in.Size = -1
-	if _, err := f.service.Upload(f.ctx, a.id, in); err != nil {
+	if _, _, err := f.service.Upload(f.ctx, a.id, in); err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 }
@@ -506,7 +506,7 @@ func testExactlyAtLimit(t *testing.T, f *fixture) {
 func testUploadProviderFailure(t *testing.T, f *fixture) {
 	a := f.account(t)
 	f.providers.forConnection(a.connection).putErr = errors.New("connection reset")
-	if _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "x")); !errors.Is(err, ErrProviderFailed) {
+	if _, _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "x")); !errors.Is(err, ErrProviderFailed) {
 		t.Fatalf("error = %v, want ErrProviderFailed", err)
 	}
 	if got := f.count(t, `SELECT count(*) FROM files`); got != 0 {
@@ -527,7 +527,7 @@ func testOrphanCleanup(t *testing.T, f *fixture) {
 		_, _ = f.pool.Exec(f.ctx, `DROP TRIGGER fail_files ON files; DROP FUNCTION fail_insert();`)
 	})
 
-	if _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "x")); err == nil {
+	if _, _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "x")); err == nil {
 		t.Fatal("Upload succeeded, want error")
 	}
 	if got := f.objects(t, a.connection); got != 0 {
@@ -873,7 +873,7 @@ func testDeleteFolder(t *testing.T, f *fixture) {
 	f.put(t, a, &keep.ID, "keep.txt")
 	in := upload(a, &child.ID, "other-account.txt", "x")
 	in.ConnectionID = &second
-	if _, err := f.service.Upload(f.ctx, a.id, in); err != nil {
+	if _, _, err := f.service.Upload(f.ctx, a.id, in); err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
 	trashedInside := f.put(t, a, &child.ID, "trashed-inside.txt")
@@ -1014,7 +1014,7 @@ func testConnectionRemoval(t *testing.T, f *fixture) {
 
 func testOpen(t *testing.T, f *fixture) {
 	a := f.account(t)
-	file, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "0123456789"))
+	file, _, err := f.service.Upload(f.ctx, a.id, upload(a, nil, "x.txt", "0123456789"))
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}

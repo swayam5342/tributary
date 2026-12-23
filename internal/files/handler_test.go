@@ -192,6 +192,7 @@ func TestHandlers(t *testing.T) {
 		{"a key's folder in the trash stops the key", testKeyFolderTrashed},
 		{"a key's folder holds at its edges", testKeyFolderEdges},
 		{"a key's folder deep under the trash stops the key", testKeyFolderDeep},
+		{"an upload can skip content the user already has", testHandlerSkipDuplicates},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

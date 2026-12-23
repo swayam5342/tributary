@@ -354,7 +354,7 @@ func TestSearchFilters(t *testing.T) {
 
 	put := func(owner uuid.UUID, connection *uuid.UUID, folder *uuid.UUID, name, contentType string, size int, age time.Duration) File {
 		t.Helper()
-		file, err := f.service.Upload(ctx, owner, UploadInput{
+		file, _, err := f.service.Upload(ctx, owner, UploadInput{
 			ConnectionID: connection, FolderID: folder, Name: name, ContentType: contentType,
 			Size: int64(size), Body: strings.NewReader(strings.Repeat("x", size)),
 		})

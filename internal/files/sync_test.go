@@ -38,7 +38,7 @@ func (f *uploadFixture) stored(t *testing.T, email, name, contentType string) pr
 // recorded uploads a file through Tributary and makes it old enough to be judged.
 func (f *uploadFixture) recorded(t *testing.T, userID uuid.UUID, email, name string) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, userID, UploadInput{Name: name, ContentType: "text/plain", Size: 5, Body: strings.NewReader("hello")})
+	file, _, err := f.service.Upload(f.ctx, userID, UploadInput{Name: name, ContentType: "text/plain", Size: 5, Body: strings.NewReader("hello")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -316,7 +316,7 @@ func (f *uploadFixture) objectID(t *testing.T, userID, fileID uuid.UUID) string 
 func testSyncRemovesNewFiles(t *testing.T, f *uploadFixture) {
 	user := f.user(t)
 	connection := f.link(t, user, "a@gmail.com", 1<<30)
-	file, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", Size: 1, Body: strings.NewReader("x")})
+	file, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", Size: 1, Body: strings.NewReader("x")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
@@ -332,7 +332,7 @@ func testSyncRemovesNewFiles(t *testing.T, f *uploadFixture) {
 func testSyncKeepsLaggingFiles(t *testing.T, f *uploadFixture) {
 	user := f.user(t)
 	connection := f.link(t, user, "a@gmail.com", 1<<30)
-	file, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", Size: 1, Body: strings.NewReader("x")})
+	file, _, err := f.service.Upload(f.ctx, user, UploadInput{Name: "a.txt", Size: 1, Body: strings.NewReader("x")})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}

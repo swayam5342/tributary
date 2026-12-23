@@ -19,7 +19,7 @@ import (
 
 func (f *uploadFixture) putTyped(t *testing.T, userID uuid.UUID, contentType, body string) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, userID, UploadInput{Name: uuid.NewString(), ContentType: contentType, Size: int64(len(body)), Body: strings.NewReader(body)})
+	file, _, err := f.service.Upload(f.ctx, userID, UploadInput{Name: uuid.NewString(), ContentType: contentType, Size: int64(len(body)), Body: strings.NewReader(body)})
 	if err != nil {
 		t.Fatalf("Upload: %v", err)
 	}
