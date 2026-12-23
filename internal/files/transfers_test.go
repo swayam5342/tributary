@@ -27,7 +27,7 @@ import (
 
 func (f *uploadFixture) putIn(t *testing.T, userID, connection uuid.UUID, folder *uuid.UUID, name, body string) File {
 	t.Helper()
-	file, err := f.service.Upload(f.ctx, userID, UploadInput{
+	file, _, err := f.service.Upload(f.ctx, userID, UploadInput{
 		ConnectionID: &connection,
 		FolderID:     folder,
 		Name:         name,

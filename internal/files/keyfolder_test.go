@@ -142,8 +142,10 @@ func testKeyFolderBoundary(t *testing.T, s *server) {
 			{method: "PUT", target: folder(k.outside.Id, "/encryption"), body: map[string]any{"encrypted": true}},
 			{method: "PUT", target: folder(k.root, "/encryption"), body: map[string]any{"encrypted": true}},
 		},
-		"GET /api/v1/trash":              {{method: "GET", target: "/api/v1/trash", list: true}},
-		"GET /api/v1/search":             {{method: "GET", target: "/api/v1/search?q=t", list: true}},
+		"GET /api/v1/trash":  {{method: "GET", target: "/api/v1/trash", list: true}},
+		"GET /api/v1/search": {{method: "GET", target: "/api/v1/search?q=t", list: true}},
+		// Every file in the case holds "hello", so only the key's folder may answer.
+		"GET /api/v1/files/match":        {{method: "GET", target: "/api/v1/files/match?md5=5d41402abc4b2a76b9719d911017c592&size=5", list: true}},
 		"GET /api/v1/uploads":            {{method: "GET", target: "/api/v1/uploads", list: true}},
 		"POST /api/v1/uploads":           {{method: "POST", target: "/api/v1/uploads", body: map[string]any{"name": "x", "size": 1, "folder_id": k.outside.Id}}},
 		"GET /api/v1/uploads/{id}":       {{method: "GET", target: upload("")}},

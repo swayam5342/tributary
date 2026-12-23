@@ -472,6 +472,9 @@ paths:
       description: >
         The request body is the file itself, not a form, so it can stream to the
         storage account. The body's Content-Type is stored as the file's type.
+        With on_duplicate=skip, a file whose content the user already has, by MD5
+        and size, isn't stored again: the answer is 200 with the file that's there.
+        Only live files count, and for a key limited to a folder, only files inside it.
       tags: [files]
       parameters:
         - name: connection_id
@@ -490,6 +493,22 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: on_duplicate
+          in: query
+          description: >
+            keep, the default, stores every upload. skip returns the existing file
+            instead, checked after the body has streamed, with the server's own hash.
+          schema:
+            type: string
+            enum: [keep, skip]
+        - name: md5
+          in: query
+          description: >
+            The file's MD5 in hex, only with on_duplicate=skip and a Content-Length.
+            A match is answered before the body is read, so nothing is sent to the
+            account. It's only trusted to skip: what's stored is hashed by the server.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -498,12 +517,46 @@ paths:
               type: string
               format: binary
       responses:
+        "200":
+          description: The user already has this content, so nothing was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
         "201":
           description: The file is stored.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/File"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/files/match:
+    get:
+      operationId: matchFiles
+      summary: List the user's files with this content, without uploading
+      description: >
+        Live files whose MD5 and size match, oldest first. For a key limited to a
+        folder, only files inside it. Files with no hash yet, and empty files, never match.
+      tags: [files]
+      parameters:
+        - name: md5
+          in: query
+          description: Required, in hex. Not marked so, because generated checks would run before access checks.
+          schema:
+            type: string
+        - name: size
+          in: query
+          description: Required, in bytes. A string, because the generated check would run before access checks.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The matches, which may be none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileList"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/files/{id}:

@@ -111,6 +111,12 @@ type UploadInput struct {
 	ContentType  string
 	Size         int64
 	Body         io.Reader
+	// SkipDuplicate returns a live file with the same content instead of storing another,
+	// looking only inside Within when it isn't nil. MD5 is what the client says the
+	// content is, in lowercase hex, and only ever used to skip before reading.
+	SkipDuplicate bool
+	MD5           string
+	Within        *uuid.UUID
 }
 
 // Usage is how much of a user's storage each kind of file takes, in bytes.
@@ -222,32 +228,49 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Matches returns a user's live files with this MD5 and size, oldest first, only
+// inside within when it isn't nil. Empty files never match: they all share a hash.
+func (s *Service) Matches(ctx context.Context, userID uuid.UUID, md5 string, size int64, within *uuid.UUID) ([]File, error) {
+	if size <= 0 {
+		return []File{}, nil
+	}
+	return s.store.MatchingFiles(ctx, userID, md5, size, within)
+}
+
 // Upload streams a file into a storage account and records it. Everything that
-// can refuse the upload runs first, so a refused file is never read.
-func (s *Service) Upload(ctx context.Context, userID uuid.UUID, in UploadInput) (File, error) {
+// can refuse the upload runs first, so a refused file is never read. created is
+// false when SkipDuplicate found the content already there, and the file is that one.
+func (s *Service) Upload(ctx context.Context, userID uuid.UUID, in UploadInput) (file File, created bool, err error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
-		return File{}, err
+		return File{}, false, err
 	}
 	path, err := requireLiveFolder(ctx, s.store, userID, in.FolderID)
 	if err != nil {
-		return File{}, err
+		return File{}, false, err
+	}
+	if in.SkipDuplicate && in.MD5 != "" {
+		// Before choosing an account, which asks Google for its free space.
+		matches, err := s.Matches(ctx, userID, in.MD5, in.Size, in.Within)
+		if err != nil || len(matches) > 0 {
+			return first(matches), false, err
+		}
 	}
 	limit, err := s.store.Settings().MaxUploadBytes(ctx)
 	if err != nil {
-		return File{}, err
+		return File{}, false, err
 	}
 	if in.Size > limit {
-		return File{}, ErrFileTooLarge
+		return File{}, false, ErrFileTooLarge
 	}
 	chosen, err := s.providers.Choose(ctx, userID, in.ConnectionID, in.Size)
 	if err != nil {
-		return File{}, err
+		return File{}, false, err
 	}
 	stored := chosen.Provider
 	parent, err := s.driveFolder(ctx, userID, chosen.ConnectionID, stored, in.FolderID)
 	if err != nil {
-		return File{}, err
+		return File{}, false, err
 	}
 
 	contentType := cleanContentType(in.ContentType)
@@ -256,17 +279,17 @@ func (s *Service) Upload(ctx context.Context, userID uuid.UUID, in UploadInput) 
 	var sealing *sealedUpload
 	if encryptsNewFiles(path) {
 		if sealing, err = s.sealUpload(contentType, body); err != nil {
-			return File{}, err
+			return File{}, false, err
 		}
 		upload.ContentType = sealedContentType
 		upload.Body = sealing.reader
 	}
 	object, err := stored.Put(ctx, upload)
 	if body.exceeded {
-		return File{}, ErrFileTooLarge
+		return File{}, false, ErrFileTooLarge
 	}
 	if err != nil {
-		return File{}, fmt.Errorf("%w: %w", ErrProviderFailed, err)
+		return File{}, false, fmt.Errorf("%w: %w", ErrProviderFailed, err)
 	}
 
 	record := fileRecord{
@@ -287,15 +310,52 @@ func (s *Service) Upload(ctx context.Context, userID uuid.UUID, in UploadInput) 
 		record.fileKey = &sealing.key
 		record.contentHash = sealing.contentHash()
 	}
-	file, err := s.store.CreateFile(ctx, userID, record)
-	if err != nil {
-		// Without a record nothing could ever find this object again. The request
-		// may be why the save failed, so the cleanup doesn't depend on it.
-		cleanup, cancel := cleanupContext(ctx)
-		defer cancel()
-		return File{}, errors.Join(err, stored.Delete(cleanup, object.ID))
+	var existing []File
+	save := func(tx *Store) (err error) {
+		file, err = tx.CreateFile(ctx, userID, record)
+		return err
 	}
-	return file, nil
+	if in.SkipDuplicate && record.contentHash != "" && record.Size > 0 {
+		// The lock makes the look and the save one step, so two uploads of the same
+		// content at once can't both find nothing and both be saved.
+		err = s.store.InTx(ctx, func(tx *Store) error {
+			if err := tx.LockContentHash(ctx, userID, record.contentHash); err != nil {
+				return err
+			}
+			if existing, err = tx.MatchingFiles(ctx, userID, record.contentHash, record.Size, in.Within); err != nil || len(existing) > 0 {
+				return err
+			}
+			return save(tx)
+		})
+	} else {
+		err = save(s.store)
+	}
+	// The request may be why the save failed, so the cleanup doesn't depend on it.
+	cleanup, cancel := cleanupContext(ctx)
+	defer cancel()
+	if err != nil {
+		// Without a record nothing could ever find this object again.
+		return File{}, false, errors.Join(err, stored.Delete(cleanup, object.ID))
+	}
+	if len(existing) > 0 {
+		if stored.Delete(cleanup, object.ID) == nil {
+			return existing[0], false, nil
+		}
+		// An object with no record comes back as a new file at the next sync anyway,
+		// so it's recorded now rather than left to look skipped.
+		if file, err = s.store.CreateFile(ctx, userID, record); err != nil {
+			return File{}, false, err
+		}
+	}
+	return file, true, nil
+}
+
+// first is the oldest of a list of matches, or nothing.
+func first(files []File) File {
+	if len(files) == 0 {
+		return File{}
+	}
+	return files[0]
 }
 
 // Get returns one of a user's files.

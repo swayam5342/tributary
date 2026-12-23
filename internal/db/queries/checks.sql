@@ -82,5 +82,34 @@ WHERE files.user_id = $1
 ORDER BY files.size DESC, files.content_hash, files.created_at, files.id
 LIMIT 2000;
 
+-- Live files with this content, oldest first, for an upload that skips what the user has.
+-- name: MatchFilesForOwner :many
+WITH RECURSIVE hidden AS (
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.trashed_at IS NOT NULL
+    UNION
+    SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder matches only inside it.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = sqlc.narg('within')::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
+)
+SELECT files.*
+FROM files
+WHERE files.user_id = $1
+  AND files.content_hash = sqlc.arg(content_hash)::text
+  AND files.size = sqlc.arg(size)::bigint
+  AND files.size > 0
+  AND files.trashed_at IS NULL
+  AND (files.folder_id IS NULL OR files.folder_id NOT IN (SELECT id FROM hidden))
+  AND (sqlc.narg('within')::uuid IS NULL OR files.folder_id IN (SELECT id FROM within))
+ORDER BY files.created_at, files.id
+LIMIT 100;
+
+-- Holds one user's content hash until the transaction ends, so two uploads of the same
+-- content that both skip duplicates can't both be saved.
+-- name: LockContentHash :exec
+SELECT pg_advisory_xact_lock(hashtextextended('dextro.content_hash:' || sqlc.arg(user_id)::uuid::text || ':' || sqlc.arg(content_hash)::text, 0));
+
 -- name: ListAllFoldersForOwner :many
 SELECT * FROM folders WHERE user_id = $1;

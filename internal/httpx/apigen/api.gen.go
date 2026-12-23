@@ -296,6 +296,24 @@ func (e UserRole) Valid() bool {
 	}
 }
 
+// Defines values for UploadFileParamsOnDuplicate.
+const (
+	Keep UploadFileParamsOnDuplicate = "keep"
+	Skip UploadFileParamsOnDuplicate = "skip"
+)
+
+// Valid indicates whether the value is a known member of the UploadFileParamsOnDuplicate enum.
+func (e UploadFileParamsOnDuplicate) Valid() bool {
+	switch e {
+	case Keep:
+		return true
+	case Skip:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DownloadFileParamsDisposition.
 const (
 	Attachment DownloadFileParamsDisposition = "attachment"
@@ -1068,6 +1086,24 @@ type UploadFileParams struct {
 	// Name Required. Not marked so, because generated checks would run before access checks.
 	Name     *string             `form:"name,omitempty" json:"name,omitempty"`
 	FolderId *openapi_types.UUID `form:"folder_id,omitempty" json:"folder_id,omitempty"`
+
+	// OnDuplicate keep, the default, stores every upload. skip returns the existing file instead, checked after the body has streamed, with the server's own hash.
+	OnDuplicate *UploadFileParamsOnDuplicate `form:"on_duplicate,omitempty" json:"on_duplicate,omitempty"`
+
+	// Md5 The file's MD5 in hex, only with on_duplicate=skip and a Content-Length. A match is answered before the body is read, so nothing is sent to the account. It's only trusted to skip: what's stored is hashed by the server.
+	Md5 *string `form:"md5,omitempty" json:"md5,omitempty"`
+}
+
+// UploadFileParamsOnDuplicate defines parameters for UploadFile.
+type UploadFileParamsOnDuplicate string
+
+// MatchFilesParams defines parameters for MatchFiles.
+type MatchFilesParams struct {
+	// Md5 Required, in hex. Not marked so, because generated checks would run before access checks.
+	Md5 *string `form:"md5,omitempty" json:"md5,omitempty"`
+
+	// Size Required, in bytes. A string, because the generated check would run before access checks.
+	Size *string `form:"size,omitempty" json:"size,omitempty"`
 }
 
 // DownloadFileParams defines parameters for DownloadFile.
@@ -1308,6 +1344,9 @@ type ServerInterface interface {
 	// UploadFile Upload a file
 	// (POST /api/v1/files)
 	UploadFile(w http.ResponseWriter, r *http.Request, params UploadFileParams)
+	// MatchFiles List the user's files with this content, without uploading
+	// (GET /api/v1/files/match)
+	MatchFiles(w http.ResponseWriter, r *http.Request, params MatchFilesParams)
 	// DeleteFile Permanently delete a file that's in the trash
 	// (DELETE /api/v1/files/{id})
 	DeleteFile(w http.ResponseWriter, r *http.Request, id Id)
@@ -1707,6 +1746,12 @@ func (_ Unimplemented) ListFolder(w http.ResponseWriter, r *http.Request, params
 // UploadFile Upload a file
 // (POST /api/v1/files)
 func (_ Unimplemented) UploadFile(w http.ResponseWriter, r *http.Request, params UploadFileParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MatchFiles List the user's files with this content, without uploading
+// (GET /api/v1/files/match)
+func (_ Unimplemented) MatchFiles(w http.ResponseWriter, r *http.Request, params MatchFilesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2804,8 +2849,80 @@ func (siw *ServerInterfaceWrapper) UploadFile(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "on_duplicate" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "on_duplicate", r.URL.Query(), &params.OnDuplicate, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "on_duplicate"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "on_duplicate", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "md5" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "md5", r.URL.Query(), &params.Md5, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "md5"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "md5", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadFile(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MatchFiles operation middleware
+func (siw *ServerInterfaceWrapper) MatchFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params MatchFilesParams
+
+	// ------------- Optional query parameter "md5" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "md5", r.URL.Query(), &params.Md5, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "md5"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "md5", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "size", r.URL.Query(), &params.Size, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "size", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MatchFiles(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4252,6 +4369,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/files", wrapper.UploadFile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/files/match", wrapper.MatchFiles)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/files/{id}", wrapper.DeleteFile)

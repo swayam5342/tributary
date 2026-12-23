@@ -321,6 +321,22 @@ func (q *Queries) ListFilesToCheck(ctx context.Context, arg ListFilesToCheckPara
 	return items, nil
 }
 
+const lockContentHash = `-- name: LockContentHash :exec
+SELECT pg_advisory_xact_lock(hashtextextended('dextro.content_hash:' || $1::uuid::text || ':' || $2::text, 0))
+`
+
+type LockContentHashParams struct {
+	UserID      uuid.UUID
+	ContentHash string
+}
+
+// Holds one user's content hash until the transaction ends, so two uploads of the same
+// content that both skip duplicates can't both be saved.
+func (q *Queries) LockContentHash(ctx context.Context, arg LockContentHashParams) error {
+	_, err := q.db.Exec(ctx, lockContentHash, arg.UserID, arg.ContentHash)
+	return err
+}
+
 const markFileCheckedForOwner = `-- name: MarkFileCheckedForOwner :exec
 UPDATE files SET checked_at = now() WHERE user_id = $1 AND id = $2
 `
@@ -333,6 +349,89 @@ type MarkFileCheckedForOwnerParams struct {
 func (q *Queries) MarkFileCheckedForOwner(ctx context.Context, arg MarkFileCheckedForOwnerParams) error {
 	_, err := q.db.Exec(ctx, markFileCheckedForOwner, arg.UserID, arg.ID)
 	return err
+}
+
+const matchFilesForOwner = `-- name: MatchFilesForOwner :many
+WITH RECURSIVE hidden AS (
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.trashed_at IS NOT NULL
+    UNION
+    SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
+), within AS (
+    -- An API key limited to a folder matches only inside it.
+    SELECT f.id FROM folders f WHERE f.user_id = $1 AND f.id = $4::uuid
+    UNION
+    SELECT c.id FROM folders c JOIN within ON c.parent_id = within.id WHERE c.user_id = $1
+)
+SELECT files.id, files.user_id, files.connection_id, files.folder_id, files.object_id, files.name, files.size, files.content_type, files.trashed_at, files.created_at, files.updated_at, files.external, files.starred_at, files.checksum, files.content_hash, files.checked_at, files.encrypted, files.key_id, files.key_ciphertext, files.keep_copy, files.copy_connection_id, files.copy_object_id, files.parts, files.split_id, files.copied_parts
+FROM files
+WHERE files.user_id = $1
+  AND files.content_hash = $2::text
+  AND files.size = $3::bigint
+  AND files.size > 0
+  AND files.trashed_at IS NULL
+  AND (files.folder_id IS NULL OR files.folder_id NOT IN (SELECT id FROM hidden))
+  AND ($4::uuid IS NULL OR files.folder_id IN (SELECT id FROM within))
+ORDER BY files.created_at, files.id
+LIMIT 100
+`
+
+type MatchFilesForOwnerParams struct {
+	UserID      uuid.UUID
+	ContentHash string
+	Size        int64
+	Within      uuid.NullUUID
+}
+
+// Live files with this content, oldest first, for an upload that skips what the user has.
+func (q *Queries) MatchFilesForOwner(ctx context.Context, arg MatchFilesForOwnerParams) ([]File, error) {
+	rows, err := q.db.Query(ctx, matchFilesForOwner,
+		arg.UserID,
+		arg.ContentHash,
+		arg.Size,
+		arg.Within,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []File{}
+	for rows.Next() {
+		var i File
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ConnectionID,
+			&i.FolderID,
+			&i.ObjectID,
+			&i.Name,
+			&i.Size,
+			&i.ContentType,
+			&i.TrashedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.External,
+			&i.StarredAt,
+			&i.Checksum,
+			&i.ContentHash,
+			&i.CheckedAt,
+			&i.Encrypted,
+			&i.KeyID,
+			&i.KeyCiphertext,
+			&i.KeepCopy,
+			&i.CopyConnectionID,
+			&i.CopyObjectID,
+			&i.Parts,
+			&i.SplitID,
+			&i.CopiedParts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordFileProblem = `-- name: RecordFileProblem :exec

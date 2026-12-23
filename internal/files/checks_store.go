@@ -160,6 +160,26 @@ func (s *Store) DuplicateFiles(ctx context.Context, userID uuid.UUID) ([]fileRec
 	return records, nil
 }
 
+// MatchingFiles returns a user's live files with this content and size, oldest first,
+// only inside within when it isn't nil.
+func (s *Store) MatchingFiles(ctx context.Context, userID uuid.UUID, contentHash string, size int64, within *uuid.UUID) ([]File, error) {
+	rows, err := s.queries.MatchFilesForOwner(ctx, dbgen.MatchFilesForOwnerParams{
+		UserID: userID, ContentHash: contentHash, Size: size, Within: nullable(within),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("match files: %w", err)
+	}
+	return toFiles(rows), nil
+}
+
+// LockContentHash holds a user's content hash until the transaction ends.
+func (s *Store) LockContentHash(ctx context.Context, userID uuid.UUID, contentHash string) error {
+	if err := s.queries.LockContentHash(ctx, dbgen.LockContentHashParams{UserID: userID, ContentHash: contentHash}); err != nil {
+		return fmt.Errorf("lock content hash: %w", err)
+	}
+	return nil
+}
+
 // AllFolders returns every folder a user has, by ID.
 func (s *Store) AllFolders(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]Folder, error) {
 	rows, err := s.queries.ListAllFoldersForOwner(ctx, userID)

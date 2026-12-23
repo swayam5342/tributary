@@ -48,7 +48,7 @@ func TestRecentAndStarred(t *testing.T) {
 
 	put := func(owner uuid.UUID, name string, folder *uuid.UUID) File {
 		t.Helper()
-		file, err := f.service.Upload(ctx, owner, UploadInput{Name: name, ContentType: "text/plain", Size: 1, Body: strings.NewReader("x"), FolderID: folder})
+		file, _, err := f.service.Upload(ctx, owner, UploadInput{Name: name, ContentType: "text/plain", Size: 1, Body: strings.NewReader("x"), FolderID: folder})
 		if err != nil {
 			t.Fatalf("Upload: %v", err)
 		}

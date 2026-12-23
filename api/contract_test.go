@@ -23,6 +23,7 @@ var notInTheClient = map[string]string{
 	"POST /api/v1/files":                           "uploads.tsx sends it with XMLHttpRequest, for progress",
 	"PUT /api/v1/uploads/{id}/chunk":               "uploads.tsx sends it with XMLHttpRequest, for progress",
 	"GET /api/v1/files/{id}":                       "only API keys use it",
+	"GET /api/v1/files/match":                      "only API keys use it",
 	"GET /api/v1/files/{id}/content":               "a link, or the address of a picture or video",
 	"POST /api/v1/storage/connections/{id}/picker": "drive-picker.js, in its popup",
 	"POST /api/v1/storage/connections/{id}/import": "drive-picker.js, in its popup",
