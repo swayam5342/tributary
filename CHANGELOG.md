@@ -4,6 +4,15 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
+## Unreleased
+
+### Added
+
+- **Make room when an account is nearly full**, on the Storage page: each hour, an account past 90% has its largest files moved to the account with the most room, until it's under 80%. No account is filled past 80% by it. It's off until you turn it on.
+- The status page says when a newer version of Tributary is out, with a link to what's new. The server asks GitHub at most once a day, and the admin can turn that off in Server settings.
+- Uploading a folder shows what it's doing while it gets ready: how many files it has found, which folder it's making, and that it's checking what's already there.
+- **Get Google link** stays in the menu for encrypted, split and added files, dimmed, with the reason it can't be used.
+
 ## 0.3.0 (22 December 2026)
 
 ### Added
