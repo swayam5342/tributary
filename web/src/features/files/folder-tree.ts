@@ -34,23 +34,27 @@ function readFile(entry: FileSystemFileEntry) {
   return new Promise<File>((resolve, reject) => entry.file(resolve, reject));
 }
 
-async function walk(entry: FileSystemEntry, dirs: string[], tree: FolderTree) {
+async function walk(entry: FileSystemEntry, dirs: string[], tree: FolderTree, found: (files: number) => void) {
   if (entry.isFile) {
     tree.files.push({ file: await readFile(entry as FileSystemFileEntry), dirs });
+    found(tree.files.length);
     return;
   }
   const path = [...dirs, entry.name];
   tree.folders.push(path);
   for (const child of await readDirectory(entry as FileSystemDirectoryEntry)) {
-    await walk(child, path, tree);
+    await walk(child, path, tree, found);
   }
 }
 
-/** Reads what was dropped. The entries have to be taken during the drop itself. */
-export async function treeFromDrop(entries: FileSystemEntry[]): Promise<FolderTree> {
+/**
+ * Reads what was dropped, saying how many files it has found so far, because a big
+ * folder takes a while. The entries have to be taken during the drop itself.
+ */
+export async function treeFromDrop(entries: FileSystemEntry[], found: (files: number) => void = () => {}): Promise<FolderTree> {
   const tree: FolderTree = { files: [], folders: [] };
   for (const entry of entries) {
-    await walk(entry, [], tree);
+    await walk(entry, [], tree, found);
   }
   return tree;
 }

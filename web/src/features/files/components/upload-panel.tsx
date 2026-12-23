@@ -61,7 +61,7 @@ function Row({ upload, emails, routed }: { upload: Upload; emails: Map<string, s
   const running = upload.status === "waiting" || upload.status === "uploading" || upload.status === "retrying";
   const stopped = upload.status === "paused" || upload.status === "needs-file";
   const labels: Record<UploadStatus, string> = {
-    preparing: "Creating folders…",
+    preparing: upload.step ?? "Getting ready…",
     waiting: "Waiting",
     uploading: `${percent}%`,
     retrying: "Reconnecting…",
@@ -103,7 +103,7 @@ function Row({ upload, emails, routed }: { upload: Upload; emails: Map<string, s
           )}
         </span>
       </div>
-      {(running || stopped) && (
+      {(running || stopped || (upload.status === "preparing" && upload.total > 0)) && (
         <progress className="level block" value={percent} max={100} aria-label={`Progress of ${upload.name}`} />
       )}
       {upload.status === "needs-file" && (
@@ -260,7 +260,7 @@ export function DropZone({ folderId, hint }: { folderId: string | undefined; hin
         .filter((entry) => entry !== null);
       if (entries.some((entry) => entry.isDirectory)) {
         const name = entries.length === 1 ? (entries[0]?.name ?? "Folder") : `${entries.length} items`;
-        void addTree(name, treeFromDrop(entries), folderId);
+        void addTree(name, (found) => treeFromDrop(entries, found), folderId);
         return;
       }
       const files = Array.from(event.dataTransfer?.files ?? []);

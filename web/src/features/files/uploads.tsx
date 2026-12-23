@@ -57,6 +57,8 @@ export interface Upload {
   loaded: number;
   total: number;
   status: UploadStatus;
+  /** What a folder that's getting ready is doing, while it's `preparing`. */
+  step?: string;
   error?: string;
   /** The account picked for it, then the account it went to. */
   connectionId?: string;
@@ -76,7 +78,7 @@ interface UploadsValue {
   setTarget: (connectionId: string) => void;
   add: (files: File[], folderId: string | undefined) => void;
   /** Recreates a folder from the computer, then uploads what's in it. */
-  addTree: (name: string, tree: FolderTree | Promise<FolderTree>, folderId: string | undefined) => Promise<void>;
+  addTree: (name: string, tree: FolderTree | ((found: (files: number) => void) => Promise<FolderTree>), folderId: string | undefined) => Promise<void>;
   pause: (id: number) => void;
   resume: (id: number) => void;
   /** Gives an upload from before a reload its file back. */
@@ -204,11 +206,18 @@ async function readSession(id: string): Promise<Session> {
  * Makes a tree's folders and says which is which, by path. A folder that's already
  * there is used, so uploading the rest of a folder doesn't make a second copy of it.
  */
-async function makeFolders(queryClient: QueryClient, tree: FolderTree, root: string | undefined) {
+async function makeFolders(
+  queryClient: QueryClient,
+  tree: FolderTree,
+  root: string | undefined,
+  progress: (done: number, total: number) => void,
+) {
   const ids = new Map<string, string | undefined>([["", root]]);
   const made = new Set<string>();
   const listings = new Map<string | undefined, Folder[]>();
-  for (const path of foldersToMake(tree)) {
+  const paths = foldersToMake(tree);
+  for (const [done, path] of paths.entries()) {
+    progress(done, paths.length);
     const name = path.at(-1) ?? "";
     const parent = ids.get(path.slice(0, -1).join("/"));
     const siblings = listings.get(parent) ?? [...(await queryClient.fetchQuery(folderQuery(parent))).folders];
@@ -502,13 +511,27 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
     queueFiles(files.map((file) => ({ file, folderId })));
   }, [queueFiles]);
 
-  const addTree = useCallback(async (name: string, tree: FolderTree | Promise<FolderTree>, folderId: string | undefined) => {
+  const addTree = useCallback(async (
+    name: string,
+    tree: FolderTree | ((found: (files: number) => void) => Promise<FolderTree>),
+    folderId: string | undefined,
+  ) => {
     nextId.current += 1;
     const row = nextId.current;
-    setUploads((current) => [...current, { id: row, name, loaded: 0, total: 0, status: "preparing" }]);
+    setUploads((current) => [...current, { id: row, name, loaded: 0, total: 0, status: "preparing", step: "Reading the folder…" }]);
     try {
-      const read = await tree;
-      const { ids, made } = await makeFolders(queryClient, read, folderId);
+      const read = await (typeof tree === "function"
+        ? tree((files) => {
+            // A render per file would slow the reading of a big folder down.
+            if (files % 50 === 0) {
+              update(row, { step: `Reading the folder: ${files} files so far` });
+            }
+          })
+        : tree);
+      const { ids, made } = await makeFolders(queryClient, read, folderId, (done, total) =>
+        update(row, { step: `Making folders: ${done + 1} of ${total}`, loaded: done, total }),
+      );
+      update(row, { step: `Checking ${read.files.length === 1 ? "1 file" : `${read.files.length} files`} against what's there`, loaded: 0, total: 0 });
       const already = await filesAlreadyThere(queryClient, read, ids, made);
       const skip = already.size > 0 && (await askAboutDuplicates(already.size));
       const wanted = skip ? read.files.filter(({ file }) => !already.has(file)) : read.files;
