@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -200,6 +201,11 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request, params apig
 	skip := params.OnDuplicate != nil && *params.OnDuplicate == apigen.Skip
 	if params.OnDuplicate != nil && !skip && *params.OnDuplicate != apigen.Keep {
 		httpx.WriteError(w, r, http.StatusBadRequest, codeInvalidUpload, "on_duplicate is keep or skip.")
+		return
+	}
+	if principal, _ := httpx.PrincipalFrom(r.Context()); skip && principal.Key != nil && !slices.Contains(principal.Key.Scopes, httpx.ScopeFilesRead) {
+		// A skip answers with a file that's already there, which is reading.
+		httpx.WriteError(w, r, http.StatusForbidden, httpx.CodeForbidden, "on_duplicate=skip needs the files:read scope.")
 		return
 	}
 	md5 := ""

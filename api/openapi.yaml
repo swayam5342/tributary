@@ -474,7 +474,8 @@ paths:
         storage account. The body's Content-Type is stored as the file's type.
         With on_duplicate=skip, a file whose content the user already has, by MD5
         and size, isn't stored again: the answer is 200 with the file that's there.
-        Only live files count, and for a key limited to a folder, only files inside it.
+        Only live files count, not files added from Drive or with a changed or damaged problem,
+        and for a key limited to a folder, only files inside it. A key needs files:read to skip.
       tags: [files]
       parameters:
         - name: connection_id
@@ -537,7 +538,8 @@ paths:
       summary: List the user's files with this content, without uploading
       description: >
         Live files whose MD5 and size match, oldest first. For a key limited to a
-        folder, only files inside it. Files with no hash yet, and empty files, never match.
+        folder, only files inside it. Files with no hash yet, empty files, files added
+        from Drive and files with a changed or damaged problem never match.
       tags: [files]
       parameters:
         - name: md5

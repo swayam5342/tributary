@@ -16,6 +16,7 @@ import (
 	"github.com/swayam5342/tributary/internal/db/dbtest"
 	"github.com/swayam5342/tributary/internal/httpx"
 	"github.com/swayam5342/tributary/internal/httpx/apigen"
+	"github.com/swayam5342/tributary/internal/provider"
 )
 
 // unread fails the test if an upload reads its body.
@@ -117,6 +118,27 @@ func TestSkipDuplicates(t *testing.T) {
 		t.Error("matched a file in the trash")
 	}
 
+	// Nor files whose hash may not say what they hold, because a skip deletes the new
+	// upload: added files, whose hash doesn't follow a change, and files with a problem.
+	for _, mark := range []string{
+		`UPDATE files SET external = true WHERE id = $1`,
+		`INSERT INTO file_problems (user_id, file_id, connection_id, name, size, kind)
+		 SELECT user_id, id, connection_id, name, size, 'changed' FROM files WHERE id = $1`,
+		`INSERT INTO file_problems (user_id, file_id, connection_id, name, size, kind)
+		 SELECT user_id, id, connection_id, name, size, 'damaged' FROM files WHERE id = $1`,
+	} {
+		if _, err := pool.Exec(ctx, `UPDATE files SET content_hash = 'x'`); err != nil {
+			t.Fatal(err)
+		}
+		suspect := f.put(t, a, nil, "suspect.txt")
+		if _, err := pool.Exec(ctx, mark, suspect.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, created := send(skip(nil, "hello")); !created {
+			t.Errorf("matched a file marked by %q", mark)
+		}
+	}
+
 	// An object that can't be deleted is kept and recorded, or a sync would bring it back.
 	before := f.objects(t, a.connection)
 	f.providers.forConnection(a.connection).setDeleteErr(errors.New("down"))
@@ -127,6 +149,13 @@ func TestSkipDuplicates(t *testing.T) {
 	if n := f.objects(t, a.connection); n != before+1 {
 		t.Errorf("objects = %d, want %d", n, before+1)
 	}
+
+	// An object already gone is as good as deleted: no record for nothing.
+	f.providers.forConnection(a.connection).setDeleteErr(provider.ErrObjectNotFound)
+	if _, created := send(skip(nil, "hello")); created {
+		t.Error("a skipped upload whose object was already gone was recorded")
+	}
+	f.providers.forConnection(a.connection).setDeleteErr(nil)
 
 	// An upload saving the same content at the same moment holds the lock: this one
 	// waits for it, then finds what it saved instead of saving a second.
@@ -233,6 +262,9 @@ func testHandlerSkipDuplicates(t *testing.T, s *server) {
 	if made := decode[apigen.File](t, rec); made.FolderId == nil || *made.FolderId != root.Id {
 		t.Errorf("stored in %v, want the key's folder", made.FolderId)
 	}
+	// A skip answers with a file that's there, so a write-only key can't.
+	rec = c.keyRequest(http.MethodPost, "/api/v1/files?"+outside.Encode(), httpx.ScopeFilesWrite, strings.NewReader("outside only"))
+	wantError(t, rec, http.StatusForbidden, httpx.CodeForbidden)
 	rec = c.keyRequest(http.MethodGet, "/api/v1/files/match?md5="+sum+"&size=5", scopes, nil)
 	wantStatus(t, rec, http.StatusOK)
 	if got := decode[apigen.FileList](t, rec); len(got.Files) != 0 {

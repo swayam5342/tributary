@@ -160,9 +160,12 @@ export default function ApiGuide() {
       <p>
         To store something only once, add <code>on_duplicate=skip</code>. If you already have a file with the same content, by MD5 and
         size, the answer is <code>200</code> with that file instead of <code>201</code> with a new one. The server checks with its own hash
-        after the upload. Add <code>md5</code>, the file&apos;s MD5 in hex, and it checks before reading anything, so a file you already
-        have isn&apos;t sent at all. To ask without uploading, use <code>GET /api/v1/files/match?md5=...&amp;size=...</code>. Files in the
-        trash and empty files never match, and a key limited to a folder only matches inside it.
+        after the upload. Add <code>md5</code>, the file&apos;s MD5 in hex, with a <code>Content-Length</code>, and it checks before reading
+        anything, so a file you already have isn&apos;t sent at all. Without a <code>Content-Length</code> the <code>md5</code> is ignored
+        and the whole file is sent. To ask without uploading, use <code>GET /api/v1/files/match?md5=...&amp;size=...</code>. Files in the
+        trash, empty files, files added from Drive and files with a reported problem never match, and a key limited to a folder only
+        matches inside it. Skipping returns a file that&apos;s already there, so the key needs <code>files:read</code> as well as
+        <code>files:write</code>.
       </p>
     </section>
 

@@ -101,6 +101,12 @@ WHERE files.user_id = $1
   AND files.size = sqlc.arg(size)::bigint
   AND files.size > 0
   AND files.trashed_at IS NULL
+  -- A skip deletes the new upload, so only files whose hash still says what they hold:
+  -- added files can change without their hash following, and a known problem says it's wrong.
+  AND NOT files.external
+  AND NOT EXISTS (
+      SELECT 1 FROM file_problems p WHERE p.file_id = files.id AND p.kind IN ('changed', 'damaged')
+  )
   AND (files.folder_id IS NULL OR files.folder_id NOT IN (SELECT id FROM hidden))
   AND (sqlc.narg('within')::uuid IS NULL OR files.folder_id IN (SELECT id FROM within))
 ORDER BY files.created_at, files.id

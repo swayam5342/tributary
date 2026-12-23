@@ -338,7 +338,7 @@ func (s *Service) Upload(ctx context.Context, userID uuid.UUID, in UploadInput) 
 		return File{}, false, errors.Join(err, stored.Delete(cleanup, object.ID))
 	}
 	if len(existing) > 0 {
-		if stored.Delete(cleanup, object.ID) == nil {
+		if deleteObject(cleanup, stored, object.ID) == nil {
 			return existing[0], false, nil
 		}
 		// An object with no record comes back as a new file at the next sync anyway,
