@@ -4,7 +4,7 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
-## Unreleased
+## 0.3.1 (23 December 2026)
 
 ### Added
 
@@ -12,6 +12,10 @@
 - The status page says when a newer version of Tributary is out, with a link to what's new. The server asks GitHub at most once a day, and the admin can turn that off in Server settings.
 - Uploading a folder shows what it's doing while it gets ready: how many files it has found, which folder it's making, and that it's checking what's already there.
 - **Get Google link** stays in the menu for encrypted, split and added files, dimmed, with the reason it can't be used.
+
+### Upgrading
+
+The database changes apply by themselves when the server starts. In `docker-compose.yml`, change both images to `ghcr.io/swayam5342/tributary-api:0.3.1` and `ghcr.io/swayam5342/tributary-web:0.3.1`, or download the file again, then run `docker compose pull` and `docker compose up -d`.
 
 ## 0.3.0 (22 December 2026)
 
