@@ -28,11 +28,13 @@ const (
 var ErrInvalidRouting = errors.New("invalid routing")
 
 // Routing is how a user's uploads choose an account. Last is the account round
-// robin used most recently.
+// robin used most recently. Rebalance says to move files off an account that's
+// nearly full, which files does, because only it knows which files can move.
 type Routing struct {
-	Mode  RoutingMode
-	Order []uuid.UUID
-	Last  *uuid.UUID
+	Mode      RoutingMode
+	Order     []uuid.UUID
+	Last      *uuid.UUID
+	Rebalance bool
 }
 
 // Routing reports a user's routing, with every linked account in Order.
@@ -89,6 +91,30 @@ func (s *Service) SetRouting(ctx context.Context, userID uuid.UUID, mode Routing
 		return Routing{}, err
 	}
 	return s.Routing(ctx, userID)
+}
+
+// SetRebalance turns rebalancing on or off for a user.
+func (s *Service) SetRebalance(ctx context.Context, userID uuid.UUID, on bool, ip string) (Routing, error) {
+	err := s.store.InTx(ctx, func(tx *Store) error {
+		if err := tx.SetUploadRebalance(ctx, userID, on); err != nil {
+			return err
+		}
+		return tx.Audit().Record(ctx, audit.Event{
+			ActorID:  userID,
+			Action:   audit.ActionRoutingChanged,
+			IP:       ip,
+			Metadata: map[string]any{"rebalance": on},
+		})
+	})
+	if err != nil {
+		return Routing{}, err
+	}
+	return s.Routing(ctx, userID)
+}
+
+// RebalancingUsers lists the users who have rebalancing on.
+func (s *Service) RebalancingUsers(ctx context.Context) ([]uuid.UUID, error) {
+	return s.store.RebalancingUsers(ctx)
 }
 
 // inOrder sorts items by where they appear in order, in place. Anything missing from

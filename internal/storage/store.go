@@ -275,7 +275,7 @@ func (s *Store) UploadRouting(ctx context.Context, userID uuid.UUID) (Routing, e
 	if err != nil {
 		return Routing{}, fmt.Errorf("get upload routing: %w", err)
 	}
-	routing := Routing{Mode: RoutingMode(row.Mode), Order: row.AccountOrder}
+	routing := Routing{Mode: RoutingMode(row.Mode), Order: row.AccountOrder, Rebalance: row.Rebalance}
 	if row.LastConnectionID.Valid {
 		routing.Last = &row.LastConnectionID.UUID
 	}
@@ -296,6 +296,24 @@ func (s *Store) SetUploadRouting(ctx context.Context, userID uuid.UUID, mode Rou
 		return fmt.Errorf("set upload routing: %w", err)
 	}
 	return nil
+}
+
+// SetUploadRebalance saves whether a user's nearly full accounts are emptied a little by themselves.
+func (s *Store) SetUploadRebalance(ctx context.Context, userID uuid.UUID, on bool) error {
+	err := s.queries.SetUploadRebalanceForOwner(ctx, dbgen.SetUploadRebalanceForOwnerParams{UserID: userID, Rebalance: on})
+	if err != nil {
+		return fmt.Errorf("set upload rebalance: %w", err)
+	}
+	return nil
+}
+
+// RebalancingUsers lists the users who have rebalancing on. Only the background job calls it.
+func (s *Store) RebalancingUsers(ctx context.Context) ([]uuid.UUID, error) {
+	ids, err := s.queries.ListRebalancingUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list rebalancing users: %w", err)
+	}
+	return ids, nil
 }
 
 // SetLastUploadConnection records the account round robin just used.

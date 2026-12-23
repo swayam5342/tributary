@@ -262,6 +262,7 @@ type UploadRouting struct {
 	Mode             string
 	AccountOrder     []uuid.UUID
 	LastConnectionID uuid.NullUUID
+	Rebalance        bool
 }
 
 type UploadSession struct {

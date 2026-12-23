@@ -196,11 +196,15 @@ export interface components {
       order: string[];
       /** The account round robin used last. */
       last_connection_id: string | null;
+      /** Whether an account past 90% has its largest files moved off, each hour, until it's under 80%. */
+      rebalance: boolean;
     };
     RoutingUpdate: {
       mode: Schemas["RoutingMode"];
       /** Accounts left out come after these, oldest first. */
       order: string[];
+      /** Left as it is when missing. */
+      rebalance?: boolean;
     };
     Pool: {
       /** Whether files can be added with Google's picker. */

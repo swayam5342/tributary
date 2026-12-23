@@ -111,6 +111,9 @@ func (h *Handler) SetRouting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	routing, err := h.service.SetRouting(r.Context(), principal.UserID, RoutingMode(body.Mode), body.Order, httpx.ClientIP(r.Context()))
+	if err == nil && body.Rebalance != nil {
+		routing, err = h.service.SetRebalance(r.Context(), principal.UserID, *body.Rebalance, httpx.ClientIP(r.Context()))
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -272,7 +275,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func toAPIRouting(r Routing) apigen.Routing {
-	return apigen.Routing{Mode: apigen.RoutingMode(r.Mode), Order: r.Order, LastConnectionId: r.Last}
+	return apigen.Routing{Mode: apigen.RoutingMode(r.Mode), Order: r.Order, LastConnectionId: r.Last, Rebalance: r.Rebalance}
 }
 
 func toAPIPool(p Pool) apigen.Pool {

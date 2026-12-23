@@ -2404,8 +2404,14 @@ components:
         accounts in turn. priority uses the first account in the order that has room.
     Routing:
       type: object
-      required: [mode, order, last_connection_id]
+      required: [mode, order, last_connection_id, rebalance]
       properties:
+        rebalance:
+          type: boolean
+          description: >
+            Whether an account past 90% of its space has its largest files moved to the account
+            with the most room, each hour, until it's under 80%. No account is filled past 80% by
+            it. Added files, split files and files with a Google link stay where they are.
         mode:
           $ref: "#/components/schemas/RoutingMode"
         order:
@@ -2423,6 +2429,9 @@ components:
       type: object
       required: [mode, order]
       properties:
+        rebalance:
+          type: boolean
+          description: Left as it is when missing.
         mode:
           $ref: "#/components/schemas/RoutingMode"
         order:

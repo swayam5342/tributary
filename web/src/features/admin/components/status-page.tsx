@@ -20,6 +20,11 @@ const JOBS = [
   { name: "file_check", label: "File check", about: "Reads files back to confirm they're intact, on the schedule in Server settings." },
   { name: "alerts", label: "Alerts", about: "Sends each person's alerts that are waiting, every 5 minutes." },
   { name: "quota_sync", label: "Quota sync", about: "Checks every linked account each hour." },
+  {
+    name: "rebalance",
+    label: "Rebalancing",
+    about: "Moves files off nearly full accounts each hour, for people who turned it on.",
+  },
   { name: "session_cleanup", label: "Session cleanup", about: "Clears expired sign-ins each day." },
   { name: "upload_cleanup", label: "Upload cleanup", about: "Clears uploads left idle for a day, each hour." },
 ];

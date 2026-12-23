@@ -138,6 +138,16 @@ VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE
 SET mode = EXCLUDED.mode, account_order = EXCLUDED.account_order;
 
+-- A user with no row yet gets the default mode, which is what no row meant.
+-- name: SetUploadRebalanceForOwner :exec
+INSERT INTO upload_routing (user_id, mode, rebalance)
+VALUES ($1, 'most_space', $2)
+ON CONFLICT (user_id) DO UPDATE
+SET rebalance = EXCLUDED.rebalance;
+
+-- name: ListRebalancingUsers :many
+SELECT user_id FROM upload_routing WHERE rebalance;
+
 -- name: SetLastUploadConnectionForOwner :exec
 UPDATE upload_routing
 SET last_connection_id = $2

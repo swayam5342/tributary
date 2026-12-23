@@ -819,6 +819,9 @@ type Routing struct {
 
 	// Order Every linked account, in the order round robin and priority use.
 	Order []openapi_types.UUID `json:"order"`
+
+	// Rebalance Whether an account past 90% of its space has its largest files moved to the account with the most room, each hour, until it's under 80%. No account is filled past 80% by it. Added files, split files and files with a Google link stay where they are.
+	Rebalance bool `json:"rebalance"`
 }
 
 // RoutingMode most_space uses the account with the most free space. round_robin takes the accounts in turn. priority uses the first account in the order that has room.
@@ -831,6 +834,9 @@ type RoutingUpdate struct {
 
 	// Order Accounts left out come after these, oldest first.
 	Order []openapi_types.UUID `json:"order"`
+
+	// Rebalance Left as it is when missing.
+	Rebalance *bool `json:"rebalance,omitempty"`
 }
 
 // SearchResults defines model for SearchResults.

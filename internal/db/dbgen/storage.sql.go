@@ -247,7 +247,7 @@ func (q *Queries) GetConnectionTotals(ctx context.Context) (GetConnectionTotalsR
 }
 
 const getUploadRoutingForOwner = `-- name: GetUploadRoutingForOwner :one
-SELECT user_id, mode, account_order, last_connection_id
+SELECT user_id, mode, account_order, last_connection_id, rebalance
 FROM upload_routing
 WHERE user_id = $1
 `
@@ -260,6 +260,7 @@ func (q *Queries) GetUploadRoutingForOwner(ctx context.Context, userID uuid.UUID
 		&i.Mode,
 		&i.AccountOrder,
 		&i.LastConnectionID,
+		&i.Rebalance,
 	)
 	return i, err
 }
@@ -347,6 +348,30 @@ func (q *Queries) ListConnectionsForOwner(ctx context.Context, userID uuid.UUID)
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRebalancingUsers = `-- name: ListRebalancingUsers :many
+SELECT user_id FROM upload_routing WHERE rebalance
+`
+
+func (q *Queries) ListRebalancingUsers(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRebalancingUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -508,6 +533,24 @@ type SetLastUploadConnectionForOwnerParams struct {
 
 func (q *Queries) SetLastUploadConnectionForOwner(ctx context.Context, arg SetLastUploadConnectionForOwnerParams) error {
 	_, err := q.db.Exec(ctx, setLastUploadConnectionForOwner, arg.UserID, arg.LastConnectionID)
+	return err
+}
+
+const setUploadRebalanceForOwner = `-- name: SetUploadRebalanceForOwner :exec
+INSERT INTO upload_routing (user_id, mode, rebalance)
+VALUES ($1, 'most_space', $2)
+ON CONFLICT (user_id) DO UPDATE
+SET rebalance = EXCLUDED.rebalance
+`
+
+type SetUploadRebalanceForOwnerParams struct {
+	UserID    uuid.UUID
+	Rebalance bool
+}
+
+// A user with no row yet gets the default mode, which is what no row meant.
+func (q *Queries) SetUploadRebalanceForOwner(ctx context.Context, arg SetUploadRebalanceForOwnerParams) error {
+	_, err := q.db.Exec(ctx, setUploadRebalanceForOwner, arg.UserID, arg.Rebalance)
 	return err
 }
 
