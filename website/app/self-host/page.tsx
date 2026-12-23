@@ -244,7 +244,10 @@ export default function SelfHost() {
 
     <section>
       <h2 id="update">Update and back up</h2>
-      <p>To update, change the version in <code>docker-compose.yml</code>, then run:</p>
+      <p>
+        <code>docker-compose.yml</code> uses the newest release, tagged <code>latest</code>, so updating is a pull. To stay on one release
+        instead, put its number, such as <code>0.3.1</code>, in place of <code>latest</code> in both images. To update, run:
+      </p>
       <CodeTabs samples={[{ label: "Shell", code: "docker compose pull\ndocker compose up -d" }]} />
       <p>Database changes apply by themselves when the server starts.</p>
       <p>
