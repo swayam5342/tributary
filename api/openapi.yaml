@@ -1931,7 +1931,11 @@ components:
           format: int64
     Stats:
       type: object
-      required: [files, photos, videos, documents, trash, added_last_day, added_last_week, unfinished_uploads, waiting_transfers, failed_transfers, links, problems, accounts]
+      description: >
+        duplicates are the extra copies of files with the same content, leaving one of each
+        out, so their bytes are what deleting them would free. copied are files whose whole
+        content also has a second copy in another account.
+      required: [files, photos, videos, documents, trash, added_last_day, added_last_week, duplicates, copied, unfinished_uploads, waiting_transfers, failed_transfers, links, problems, accounts]
       properties:
         files:
           $ref: "#/components/schemas/FileTotal"
@@ -1946,6 +1950,10 @@ components:
         added_last_day:
           $ref: "#/components/schemas/FileTotal"
         added_last_week:
+          $ref: "#/components/schemas/FileTotal"
+        duplicates:
+          $ref: "#/components/schemas/FileTotal"
+        copied:
           $ref: "#/components/schemas/FileTotal"
         unfinished_uploads:
           type: integer

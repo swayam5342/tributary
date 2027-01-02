@@ -965,7 +965,7 @@ type ShareList struct {
 	Shares  []Share `json:"shares"`
 }
 
-// Stats defines model for Stats.
+// Stats duplicates are the extra copies of files with the same content, leaving one of each out, so their bytes are what deleting them would free. copied are files whose whole content also has a second copy in another account.
 type Stats struct {
 	Accounts []AccountStats `json:"accounts"`
 
@@ -975,8 +975,14 @@ type Stats struct {
 	// AddedLastWeek Only trash counts files in the trash, including those inside a trashed folder.
 	AddedLastWeek FileTotal `json:"added_last_week"`
 
+	// Copied Only trash counts files in the trash, including those inside a trashed folder.
+	Copied FileTotal `json:"copied"`
+
 	// Documents Only trash counts files in the trash, including those inside a trashed folder.
-	Documents       FileTotal `json:"documents"`
+	Documents FileTotal `json:"documents"`
+
+	// Duplicates Only trash counts files in the trash, including those inside a trashed folder.
+	Duplicates      FileTotal `json:"duplicates"`
 	FailedTransfers int64     `json:"failed_transfers"`
 
 	// Files Only trash counts files in the trash, including those inside a trashed folder.

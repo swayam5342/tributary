@@ -30,9 +30,9 @@ type AccountStats struct {
 
 // Stats are a user's totals. They hold no file names.
 type Stats struct {
-	Files, Photos, Videos, Documents, Trash, LastDay, LastWeek                FileTotal
-	UnfinishedUploads, WaitingTransfers, FailedTransfers, Links, ProblemCount int64
-	Accounts                                                                  []AccountStats
+	Files, Photos, Videos, Documents, Trash, LastDay, LastWeek, Duplicates, Copied FileTotal
+	UnfinishedUploads, WaitingTransfers, FailedTransfers, Links, ProblemCount      int64
+	Accounts                                                                       []AccountStats
 }
 
 // StatsForOwner adds up what a user has.
@@ -71,6 +71,8 @@ func (s *Store) StatsForOwner(ctx context.Context, userID uuid.UUID) (Stats, err
 		Trash:             FileTotal{f.TrashCount, f.TrashBytes},
 		LastDay:           FileTotal{f.DayCount, f.DayBytes},
 		LastWeek:          FileTotal{f.WeekCount, f.WeekBytes},
+		Duplicates:        FileTotal{f.DuplicateCount, f.DuplicateBytes},
+		Copied:            FileTotal{f.CopiedCount, f.CopiedBytes},
 		UnfinishedUploads: a.UnfinishedUploads,
 		WaitingTransfers:  a.WaitingTransfers,
 		FailedTransfers:   a.FailedTransfers,
@@ -117,6 +119,8 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		Trash:             total(stats.Trash),
 		AddedLastDay:      total(stats.LastDay),
 		AddedLastWeek:     total(stats.LastWeek),
+		Duplicates:        total(stats.Duplicates),
+		Copied:            total(stats.Copied),
 		UnfinishedUploads: stats.UnfinishedUploads,
 		WaitingTransfers:  stats.WaitingTransfers,
 		FailedTransfers:   stats.FailedTransfers,

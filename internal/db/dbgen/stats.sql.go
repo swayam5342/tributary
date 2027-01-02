@@ -48,7 +48,8 @@ WITH RECURSIVE hidden AS (
     UNION
     SELECT c.id FROM folders c JOIN hidden ON c.parent_id = hidden.id WHERE c.user_id = $1
 ), counted AS (
-    SELECT files.size, files.created_at,
+    SELECT files.id, files.size, files.created_at, files.content_hash,
+           CASE WHEN files.parts = 0 THEN files.copy_connection_id IS NOT NULL ELSE files.copied_parts = files.parts END AS copied,
            files.trashed_at IS NULL AND (files.folder_id IS NULL OR files.folder_id NOT IN (SELECT id FROM hidden)) AS live,
            files.content_type LIKE 'image/%' AS photo,
            files.content_type LIKE 'video/%' AS video,
@@ -59,6 +60,12 @@ WITH RECURSIVE hidden AS (
                OR files.content_type LIKE 'application/vnd.openxmlformats-officedocument.%') AS document
     FROM files
     WHERE files.user_id = $1
+), numbered AS (
+    -- The oldest of each set of identical files is the one to keep; the rest are extra.
+    SELECT counted.id, counted.size, counted.created_at, counted.content_hash, counted.copied, counted.live, counted.photo, counted.video, counted.document,
+           live AND size > 0 AND content_hash IS NOT NULL
+               AND row_number() OVER (PARTITION BY live, content_hash, size ORDER BY created_at, id) > 1 AS extra
+    FROM counted
 )
 SELECT count(*) FILTER (WHERE live) AS live_count,
        coalesce(sum(size) FILTER (WHERE live), 0)::bigint AS live_bytes,
@@ -73,25 +80,33 @@ SELECT count(*) FILTER (WHERE live) AS live_count,
        count(*) FILTER (WHERE live AND created_at > now() - interval '1 day') AS day_count,
        coalesce(sum(size) FILTER (WHERE live AND created_at > now() - interval '1 day'), 0)::bigint AS day_bytes,
        count(*) FILTER (WHERE live AND created_at > now() - interval '7 days') AS week_count,
-       coalesce(sum(size) FILTER (WHERE live AND created_at > now() - interval '7 days'), 0)::bigint AS week_bytes
-FROM counted
+       coalesce(sum(size) FILTER (WHERE live AND created_at > now() - interval '7 days'), 0)::bigint AS week_bytes,
+       count(*) FILTER (WHERE extra) AS duplicate_count,
+       coalesce(sum(size) FILTER (WHERE extra), 0)::bigint AS duplicate_bytes,
+       count(*) FILTER (WHERE live AND copied) AS copied_count,
+       coalesce(sum(size) FILTER (WHERE live AND copied), 0)::bigint AS copied_bytes
+FROM numbered
 `
 
 type GetFileStatsForOwnerRow struct {
-	LiveCount     int64
-	LiveBytes     int64
-	PhotoCount    int64
-	PhotoBytes    int64
-	VideoCount    int64
-	VideoBytes    int64
-	DocumentCount int64
-	DocumentBytes int64
-	TrashCount    int64
-	TrashBytes    int64
-	DayCount      int64
-	DayBytes      int64
-	WeekCount     int64
-	WeekBytes     int64
+	LiveCount      int64
+	LiveBytes      int64
+	PhotoCount     int64
+	PhotoBytes     int64
+	VideoCount     int64
+	VideoBytes     int64
+	DocumentCount  int64
+	DocumentBytes  int64
+	TrashCount     int64
+	TrashBytes     int64
+	DayCount       int64
+	DayBytes       int64
+	WeekCount      int64
+	WeekBytes      int64
+	DuplicateCount int64
+	DuplicateBytes int64
+	CopiedCount    int64
+	CopiedBytes    int64
 }
 
 // A file inside a trashed folder counts as trash, though only the folder is marked.
@@ -113,6 +128,10 @@ func (q *Queries) GetFileStatsForOwner(ctx context.Context, userID uuid.UUID) (G
 		&i.DayBytes,
 		&i.WeekCount,
 		&i.WeekBytes,
+		&i.DuplicateCount,
+		&i.DuplicateBytes,
+		&i.CopiedCount,
+		&i.CopiedBytes,
 	)
 	return i, err
 }

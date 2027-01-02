@@ -229,8 +229,9 @@ export default function ApiGuide() {
       <h2 id="stats">Storage stats</h2>
       <p>
         For a dashboard or a status bot. The answer has a <code>count</code> and <code>bytes</code> for <code>files</code>,{" "}
-        <code>photos</code>, <code>videos</code>, <code>documents</code>, <code>trash</code>, <code>added_last_day</code> and{" "}
-        <code>added_last_week</code>, counts of unfinished uploads, moves, links and file problems, and each linked account&apos;s used
+        <code>photos</code>, <code>videos</code>, <code>documents</code>, <code>trash</code>, <code>added_last_day</code>,{" "}
+        <code>added_last_week</code>, <code>duplicates</code> (extra copies you could delete) and <code>copied</code> (files with a
+        second copy in another account), counts of unfinished uploads, moves, links and file problems, and each linked account&apos;s used
         space and limit. It needs the <code>stats:read</code> scope, which can&apos;t read, list or change any file.
       </p>
       <CodeTabs samples={samples("stats")} />

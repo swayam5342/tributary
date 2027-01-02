@@ -33,9 +33,9 @@ func TestStats(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	f.putTyped(t, user, "image/png", "123")
-	f.putTyped(t, user, "video/mp4", "12345")
-	f.putTyped(t, user, "application/zip", "1234567")
+	photo := f.putTyped(t, user, "image/png", "123")
+	video := f.putTyped(t, user, "video/mp4", "12345")
+	other := f.putTyped(t, user, "application/zip", "1234567")
 	lastWeek := f.putTyped(t, user, "application/pdf", "12")
 	exec(`UPDATE files SET created_at = now() - interval '3 days' WHERE id = $1`, lastWeek.ID)
 	old := f.putTyped(t, user, "text/plain", "1")
@@ -59,6 +59,14 @@ func TestStats(t *testing.T) {
 		exec(`INSERT INTO file_transfers (user_id, file_id, source_connection_id, target_connection_id, size, status)
 			SELECT user_id, id, connection_id, connection_id, size, $2 FROM files WHERE id = $1`, id, status)
 	}
+
+	// Three live files and a trashed one share their content, so two are extra.
+	exec(`UPDATE files SET content_hash = NULL WHERE user_id = $1`, user)
+	exec(`UPDATE files SET content_hash = 'same', size = 2 WHERE id = ANY($1)`, []uuid.UUID{photo.ID, video.ID, lastWeek.ID, trashed.ID})
+	// One whole copy, one split file fully copied, one only partly, and a copied file in the trash.
+	exec(`UPDATE files SET copy_connection_id = connection_id, copy_object_id = id::text WHERE id = ANY($1)`, []uuid.UUID{old.ID, trashed.ID})
+	exec(`UPDATE files SET parts = 2, copied_parts = 2 WHERE id = $1`, other.ID)
+	exec(`UPDATE files SET parts = 2, copied_parts = 1 WHERE id = $1`, photo.ID)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router := httpx.NewRouter(httpx.Deps{
@@ -89,13 +97,15 @@ func TestStats(t *testing.T) {
 	}
 	got.Accounts = nil
 	want := apigen.Stats{
-		Files:             apigen.FileTotal{Count: 5, Bytes: 18},
-		Photos:            apigen.FileTotal{Count: 1, Bytes: 3},
-		Videos:            apigen.FileTotal{Count: 1, Bytes: 5},
+		Files:             apigen.FileTotal{Count: 5, Bytes: 14},
+		Photos:            apigen.FileTotal{Count: 1, Bytes: 2},
+		Videos:            apigen.FileTotal{Count: 1, Bytes: 2},
 		Documents:         apigen.FileTotal{Count: 2, Bytes: 3},
-		Trash:             apigen.FileTotal{Count: 2, Bytes: 12},
-		AddedLastDay:      apigen.FileTotal{Count: 3, Bytes: 15},
-		AddedLastWeek:     apigen.FileTotal{Count: 4, Bytes: 17},
+		Trash:             apigen.FileTotal{Count: 2, Bytes: 6},
+		AddedLastDay:      apigen.FileTotal{Count: 3, Bytes: 11},
+		AddedLastWeek:     apigen.FileTotal{Count: 4, Bytes: 13},
+		Duplicates:        apigen.FileTotal{Count: 2, Bytes: 4},
+		Copied:            apigen.FileTotal{Count: 2, Bytes: 8},
 		UnfinishedUploads: 1, WaitingTransfers: 1, FailedTransfers: 1, Links: 1, Problems: 1,
 	}
 	if !reflect.DeepEqual(got, want) {
