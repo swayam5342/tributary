@@ -93,7 +93,7 @@ func (k *keyFolderCase) limited(method, target string, body any) *httptest.Respo
 		}
 		reader = bytes.NewReader(encoded)
 	}
-	scopes := httpx.ScopeFilesRead + "," + httpx.ScopeFilesWrite + "," + httpx.ScopeFilesEncryption
+	scopes := httpx.ScopeFilesRead + "," + httpx.ScopeFilesWrite + "," + httpx.ScopeFilesEncryption + "," + httpx.ScopeStatsRead
 	return k.c.keyRequest(method, target, scopes+"@"+k.root.String(), reader)
 }
 
@@ -152,6 +152,8 @@ func testKeyFolderBoundary(t *testing.T, s *server) {
 		"DELETE /api/v1/uploads/{id}":    {{method: "DELETE", target: upload("")}},
 		"PUT /api/v1/uploads/{id}/chunk": {{method: "PUT", target: upload("/chunk?offset=0"), body: "0123456789"}},
 	}
+	// Totals cover the whole account, so there is no part of them a limited key may see.
+	attempts["GET /api/v1/stats"] = []keyAttempt{{method: "GET", target: "/api/v1/stats"}}
 	for _, route := range httpx.KeyRoutes() {
 		tries, ok := attempts[route]
 		if !ok {

@@ -17,6 +17,7 @@ const SCOPE_LABELS: Record<Scope, string> = {
   "files:read": "Read files",
   "files:write": "Upload and change files",
   "files:encryption": "Turn folder encryption on or off",
+  "stats:read": "Read storage stats, without file names",
 };
 
 const EXPIRY_CHOICES = [
@@ -29,7 +30,8 @@ const EXPIRY_CHOICES = [
 const listFormat = new Intl.ListFormat("en");
 
 function limits(apiKey: APIKey): string {
-  const where = apiKey.folder_name ? `only ${apiKey.folder_name}` : "all files";
+  const readsFiles = apiKey.scopes.some((scope) => scope !== "stats:read");
+  const where = apiKey.folder_name ? `only ${apiKey.folder_name}` : readsFiles ? "all files" : "no files";
   if (!apiKey.expires_at) {
     return where;
   }
@@ -159,11 +161,17 @@ export function APIKeysSection() {
                 type="checkbox"
                 className="size-4 accent-primary"
                 checked={scopes.includes(scope)}
+                disabled={scope === "stats:read" && folder !== null}
                 onChange={(event) => toggle(scope, event.target.checked)}
               />
               {SCOPE_LABELS[scope]}
             </label>
           ))}
+          {folder && (
+            <p className="text-sm text-muted-foreground">
+              Stats cover your whole account, so a key limited to a folder can't read them.
+            </p>
+          )}
         </fieldset>
         <div className="space-y-2">
           <p className="text-sm font-medium">Files it can reach</p>
@@ -214,6 +222,7 @@ export function APIKeysSection() {
           title="Limit the key to a folder"
           onChoose={(chosen) => {
             setFolder(chosen);
+            toggle("stats:read", false);
             setChoosing(false);
           }}
           onClose={() => setChoosing(false)}

@@ -28,6 +28,7 @@ const GROUPS: DocGroup[] = [
       ["search", "Search"],
       ["organize", "Folders and moving"],
       ["trash", "Trash and restore"],
+      ["stats", "Storage stats"],
       ["backup", "Nightly backup script"],
     ],
   },
@@ -71,6 +72,8 @@ const WRITE = [
 
 const ENCRYPTION = [["Encrypt new files in a folder, or stop", "PUT /api/v1/folders/{id}/encryption"]];
 
+const STATS = [["Get totals for files and accounts", "GET /api/v1/stats"]];
+
 const ERRORS = [
   ["401", "unauthorized", "The key is missing, mistyped or revoked."],
   ["403", "forbidden", "The key doesn't have that scope, or keys can't do that at all."],
@@ -107,7 +110,7 @@ export default function ApiGuide() {
       <ol className="steps">
         <li>Sign in to your Tributary and open <b>Account</b>.</li>
         <li>Under <b>API keys</b>, name the key after what will use it.</li>
-        <li>Choose its scopes: <code>files:read</code> to look, <code>files:write</code> to change things, <code>files:encryption</code> to turn a folder's encryption on or off. Give it only what it needs.</li>
+        <li>Choose its scopes: <code>files:read</code> to look, <code>files:write</code> to change things, <code>files:encryption</code> to turn a folder's encryption on or off, <code>stats:read</code> for totals only. Give it only what it needs.</li>
         <li>If it only needs one folder, choose <b>Limit to a folder</b>, and pick when it expires if it shouldn't last forever.</li>
         <li>Press <b>Create key</b> and copy it. It starts with <code>dxt_</code>, and it's shown once.</li>
       </ol>
@@ -223,9 +226,24 @@ export default function ApiGuide() {
     </section>
 
     <section>
+      <h2 id="stats">Storage stats</h2>
+      <p>
+        For a dashboard or a status bot. The answer has a <code>count</code> and <code>bytes</code> for <code>files</code>,{" "}
+        <code>photos</code>, <code>videos</code>, <code>documents</code>, <code>trash</code>, <code>added_last_day</code> and{" "}
+        <code>added_last_week</code>, counts of unfinished uploads, moves, links and file problems, and each linked account&apos;s used
+        space and limit. It needs the <code>stats:read</code> scope, which can&apos;t read, list or change any file.
+      </p>
+      <CodeTabs samples={samples("stats")} />
+      <p>
+        Account figures come from a check the server makes each hour, at <code>checked_at</code>, and are <code>null</code> until
+        they&apos;re known. Account names usually include the Google address. There are no file names in the answer.
+      </p>
+    </section>
+
+    <section>
       <h2 id="backup">Nightly backup script</h2>
       <p>
-        This backs up a folder and skips what's already there, so it's safe to run every night. It needs a key with both scopes,
+        This backs up a folder and skips what's already there, so it's safe to run every night. It needs a key with <code>files:read</code> and <code>files:write</code>,
         and Python's <code>requests</code> package.
       </p>
       <CodeTabs samples={[{ label: "backup.py", code: read("backup.py") }]} />
@@ -250,6 +268,7 @@ export default function ApiGuide() {
               ...READ.map((row) => [...row, "files:read"]),
               ...WRITE.map((row) => [...row, "files:write"]),
               ...ENCRYPTION.map((row) => [...row, "files:encryption"]),
+              ...STATS.map((row) => [...row, "stats:read"]),
             ].map(([what, route, scope]) => (
               <tr key={route}>
                 <td>{what}</td>
@@ -270,7 +289,8 @@ export default function ApiGuide() {
         A key limited to a folder sees that folder as its top level. Listing with no <code>folder_id</code> lists the folder, uploading
         with none puts files in it, and a folder's <code>path</code> starts below it. Anything outside it answers <code>404</code>, as if it
         weren't there. The key can't rename, move or trash the folder itself, or change its encryption, and it stops working while the
-        folder is in the trash. Deleting the folder forever deletes the key.
+        folder is in the trash. Deleting the folder forever deletes the key. It can't have <code>stats:read</code>, because stats cover the
+        whole account.
       </p>
       <p>An expired key answers <code>401</code>, like a revoked one.</p>
       <h3>Only a signed-in person can</h3>

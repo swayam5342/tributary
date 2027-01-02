@@ -1287,6 +1287,24 @@ paths:
                 $ref: "#/components/schemas/Usage"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/stats:
+    get:
+      operationId: getStats
+      summary: See totals for your files and accounts
+      description: >
+        Numbers and account names only, never file names. From Tributary's own records, so
+        it costs no Google requests, and an account's figures are from its last hourly
+        check. API keys need stats:read, and a key limited to a folder can't use it.
+      tags: [files]
+      responses:
+        "200":
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stats"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/shares:
     get:
       operationId: listShares
@@ -1911,6 +1929,85 @@ components:
         document_bytes:
           type: integer
           format: int64
+    Stats:
+      type: object
+      required: [files, photos, videos, documents, trash, added_last_day, added_last_week, unfinished_uploads, waiting_transfers, failed_transfers, links, problems, accounts]
+      properties:
+        files:
+          $ref: "#/components/schemas/FileTotal"
+        photos:
+          $ref: "#/components/schemas/FileTotal"
+        videos:
+          $ref: "#/components/schemas/FileTotal"
+        documents:
+          $ref: "#/components/schemas/FileTotal"
+        trash:
+          $ref: "#/components/schemas/FileTotal"
+        added_last_day:
+          $ref: "#/components/schemas/FileTotal"
+        added_last_week:
+          $ref: "#/components/schemas/FileTotal"
+        unfinished_uploads:
+          type: integer
+          format: int64
+        waiting_transfers:
+          type: integer
+          format: int64
+          description: Moves and second copies still to be made.
+        failed_transfers:
+          type: integer
+          format: int64
+        links:
+          type: integer
+          format: int64
+          description: Public Google links on your files.
+        problems:
+          type: integer
+          format: int64
+          description: Files reported missing, changed or damaged.
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountStats"
+    FileTotal:
+      type: object
+      description: Only trash counts files in the trash, including those inside a trashed folder.
+      required: [count, bytes]
+      properties:
+        count:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+    AccountStats:
+      type: object
+      description: A linked account as its last check found it. A figure is null until it's known.
+      required: [id, name, used_bytes, limit_bytes, reachable, checked_at, draining]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        used_bytes:
+          type: integer
+          format: int64
+          nullable: true
+        limit_bytes:
+          type: integer
+          format: int64
+          nullable: true
+        reachable:
+          type: boolean
+          nullable: true
+        checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        draining:
+          type: boolean
+          description: Being emptied, so new files stay out of it.
     Share:
       type: object
       description: A public Google link on one file.
@@ -2255,7 +2352,7 @@ components:
           type: array
           items:
             type: string
-            enum: ["files:read", "files:write", "files:encryption"]
+            enum: ["files:read", "files:write", "files:encryption", "stats:read"]
         folder_id:
           type: string
           format: uuid
@@ -2286,12 +2383,12 @@ components:
           type: array
           items:
             type: string
-            enum: ["files:read", "files:write", "files:encryption"]
+            enum: ["files:read", "files:write", "files:encryption", "stats:read"]
         folder_id:
           type: string
           format: uuid
           nullable: true
-          description: Limit the key to this folder and what's inside it.
+          description: Limit the key to this folder and what's inside it. Can't go with stats:read, which covers the whole account.
         expires_in_days:
           type: integer
           nullable: true

@@ -64,7 +64,7 @@
 | **Google links** | Share one file with a public link (view, comment or edit) with an optional expiry. Off until the admin turns them on. |
 | **Add from Drive** | Bring in files you already have in Drive, using Google's picker. |
 | **Accounts for other people** | One admin creates users, each with their own files and linked accounts. |
-| **API keys** | Scripts can upload and read files with a scoped key, including resumable uploads for large files. A key can be limited to one folder and can expire. |
+| **API keys** | Scripts can upload and read files with a scoped key, including resumable uploads for large files. A key can be limited to one folder and can expire, and a stats-only key reads totals without reaching any file. |
 | **Warnings when it matters** | A banner says when an account can't be reached or is nearly full, and Reconnect repairs it. |
 | **Alerts** | Hear when an account breaks or fills up, files go missing or change, or a key is about to expire: through ntfy, Discord, Telegram, any address that takes JSON, or notifications on your phone or computer. |
 | **Install on your phone** | Add it to the home screen as an app. It opens without a connection, and on Android, files shared from other apps can go straight into a folder. |

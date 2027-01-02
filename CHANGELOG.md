@@ -4,6 +4,12 @@
 
 - WebDAV, so the pool can be mounted as a drive or used with rclone.
 
+## Unreleased
+
+### Added
+
+- `GET /api/v1/stats` gives totals for your files and linked accounts, for dashboards and status bots. API keys need the new `stats:read` scope, which can't read, list or change any file, and a key limited to a folder can't have it.
+
 ## 0.3.1 (23 December 2026)
 
 ### Added

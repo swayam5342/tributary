@@ -411,7 +411,7 @@ export interface components {
       name: string;
       /** The start of the key, for telling keys apart. */
       prefix: string;
-      scopes: ("files:read" | "files:write" | "files:encryption")[];
+      scopes: ("files:read" | "files:write" | "files:encryption" | "stats:read")[];
       created_at: string;
       last_used_at: string | null;
       /** The folder the key is limited to, or null for all files. */
@@ -422,7 +422,7 @@ export interface components {
     };
     APIKeyInput: {
       name: string;
-      scopes: ("files:read" | "files:write" | "files:encryption")[];
+      scopes: ("files:read" | "files:write" | "files:encryption" | "stats:read")[];
       /** Limits the key to this folder and what's inside it. */
       folder_id?: string | null;
       /** 1 to 3650. Null or missing never expires. */

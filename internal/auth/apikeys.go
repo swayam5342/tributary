@@ -27,6 +27,8 @@ const (
 	maxAPIKeyDays      = 3650
 )
 
+var knownScopes = []string{httpx.ScopeFilesRead, httpx.ScopeFilesWrite, httpx.ScopeFilesEncryption, httpx.ScopeStatsRead}
+
 // Errors the handlers turn into stable API error codes.
 var (
 	ErrInvalidAPIKey  = errors.New("invalid api key details")
@@ -62,6 +64,10 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID uuid.UUID, in APIKeyI
 	name, err := validateAPIKey(in.Name, in.Scopes)
 	if err != nil {
 		return APIKey{}, "", err
+	}
+	// Totals cover the whole account, which would show what's outside the folder.
+	if in.FolderID != nil && slices.Contains(in.Scopes, httpx.ScopeStatsRead) {
+		return APIKey{}, "", ErrInvalidAPIKey
 	}
 	var expires *time.Time
 	if in.ExpiresInDays != nil {
@@ -121,7 +127,7 @@ func validateAPIKey(rawName string, scopes []string) (string, error) {
 		return "", ErrInvalidAPIKey
 	}
 	for _, scope := range scopes {
-		if scope != httpx.ScopeFilesRead && scope != httpx.ScopeFilesWrite && scope != httpx.ScopeFilesEncryption {
+		if !slices.Contains(knownScopes, scope) {
 			return "", ErrInvalidAPIKey
 		}
 	}

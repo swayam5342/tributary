@@ -72,6 +72,7 @@ type FilesHandlers interface {
 	SyncConnection(w http.ResponseWriter, r *http.Request, id types.UUID)
 	DownloadZip(w http.ResponseWriter, r *http.Request, params apigen.DownloadZipParams)
 	GetUsage(w http.ResponseWriter, r *http.Request)
+	GetStats(w http.ResponseWriter, r *http.Request)
 	ListRecentFiles(w http.ResponseWriter, r *http.Request)
 	ListStarredFiles(w http.ResponseWriter, r *http.Request)
 	ListDuplicates(w http.ResponseWriter, r *http.Request)

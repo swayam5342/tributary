@@ -19,6 +19,7 @@ const (
 	APIKeyScopesFilesEncryption APIKeyScopes = "files:encryption"
 	APIKeyScopesFilesRead       APIKeyScopes = "files:read"
 	APIKeyScopesFilesWrite      APIKeyScopes = "files:write"
+	APIKeyScopesStatsRead       APIKeyScopes = "stats:read"
 )
 
 // Valid indicates whether the value is a known member of the APIKeyScopes enum.
@@ -30,6 +31,8 @@ func (e APIKeyScopes) Valid() bool {
 		return true
 	case APIKeyScopesFilesWrite:
 		return true
+	case APIKeyScopesStatsRead:
+		return true
 	default:
 		return false
 	}
@@ -40,6 +43,7 @@ const (
 	APIKeyInputScopesFilesEncryption APIKeyInputScopes = "files:encryption"
 	APIKeyInputScopesFilesRead       APIKeyInputScopes = "files:read"
 	APIKeyInputScopesFilesWrite      APIKeyInputScopes = "files:write"
+	APIKeyInputScopesStatsRead       APIKeyInputScopes = "stats:read"
 )
 
 // Valid indicates whether the value is a known member of the APIKeyInputScopes enum.
@@ -50,6 +54,8 @@ func (e APIKeyInputScopes) Valid() bool {
 	case APIKeyInputScopesFilesRead:
 		return true
 	case APIKeyInputScopesFilesWrite:
+		return true
+	case APIKeyInputScopesStatsRead:
 		return true
 	default:
 		return false
@@ -367,7 +373,7 @@ type APIKeyInput struct {
 	// ExpiresInDays How many days the key works for. Left out, it never expires.
 	ExpiresInDays *int `json:"expires_in_days,omitempty"`
 
-	// FolderId Limit the key to this folder and what's inside it.
+	// FolderId Limit the key to this folder and what's inside it. Can't go with stats:read, which covers the whole account.
 	FolderId *openapi_types.UUID `json:"folder_id,omitempty"`
 	Name     string              `json:"name"`
 	Scopes   []APIKeyInputScopes `json:"scopes"`
@@ -385,6 +391,19 @@ type AccountFiles struct {
 
 	// Files Files that can move, including any in the trash.
 	Files int `json:"files"`
+}
+
+// AccountStats A linked account as its last check found it. A figure is null until it's known.
+type AccountStats struct {
+	CheckedAt *time.Time `json:"checked_at"`
+
+	// Draining Being emptied, so new files stay out of it.
+	Draining   bool               `json:"draining"`
+	Id         openapi_types.UUID `json:"id"`
+	LimitBytes *int64             `json:"limit_bytes"`
+	Name       string             `json:"name"`
+	Reachable  *bool              `json:"reachable"`
+	UsedBytes  *int64             `json:"used_bytes"`
 }
 
 // AlertInput defines model for AlertInput.
@@ -588,6 +607,12 @@ type FileProblem struct {
 
 // FileProblemKind defines model for FileProblem.Kind.
 type FileProblemKind string
+
+// FileTotal Only trash counts files in the trash, including those inside a trashed folder.
+type FileTotal struct {
+	Bytes int64 `json:"bytes"`
+	Count int64 `json:"count"`
+}
 
 // Folder defines model for Folder.
 type Folder struct {
@@ -938,6 +963,43 @@ type ShareList struct {
 	// Enabled Whether the admin allows links. Existing ones can still be removed.
 	Enabled bool    `json:"enabled"`
 	Shares  []Share `json:"shares"`
+}
+
+// Stats defines model for Stats.
+type Stats struct {
+	Accounts []AccountStats `json:"accounts"`
+
+	// AddedLastDay Only trash counts files in the trash, including those inside a trashed folder.
+	AddedLastDay FileTotal `json:"added_last_day"`
+
+	// AddedLastWeek Only trash counts files in the trash, including those inside a trashed folder.
+	AddedLastWeek FileTotal `json:"added_last_week"`
+
+	// Documents Only trash counts files in the trash, including those inside a trashed folder.
+	Documents       FileTotal `json:"documents"`
+	FailedTransfers int64     `json:"failed_transfers"`
+
+	// Files Only trash counts files in the trash, including those inside a trashed folder.
+	Files FileTotal `json:"files"`
+
+	// Links Public Google links on your files.
+	Links int64 `json:"links"`
+
+	// Photos Only trash counts files in the trash, including those inside a trashed folder.
+	Photos FileTotal `json:"photos"`
+
+	// Problems Files reported missing, changed or damaged.
+	Problems int64 `json:"problems"`
+
+	// Trash Only trash counts files in the trash, including those inside a trashed folder.
+	Trash             FileTotal `json:"trash"`
+	UnfinishedUploads int64     `json:"unfinished_uploads"`
+
+	// Videos Only trash counts files in the trash, including those inside a trashed folder.
+	Videos FileTotal `json:"videos"`
+
+	// WaitingTransfers Moves and second copies still to be made.
+	WaitingTransfers int64 `json:"waiting_transfers"`
 }
 
 // SyncResult defines model for SyncResult.
@@ -1441,6 +1503,9 @@ type ServerInterface interface {
 	// ListStarredFiles List starred files, wherever they are
 	// (GET /api/v1/starred)
 	ListStarredFiles(w http.ResponseWriter, r *http.Request)
+	// GetStats See totals for your files and accounts
+	// (GET /api/v1/stats)
+	GetStats(w http.ResponseWriter, r *http.Request)
 	// ListConnections List the signed-in user's storage connections
 	// (GET /api/v1/storage/connections)
 	ListConnections(w http.ResponseWriter, r *http.Request)
@@ -1921,6 +1986,12 @@ func (_ Unimplemented) ListShares(w http.ResponseWriter, r *http.Request) {
 // ListStarredFiles List starred files, wherever they are
 // (GET /api/v1/starred)
 func (_ Unimplemented) ListStarredFiles(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetStats See totals for your files and accounts
+// (GET /api/v1/stats)
+func (_ Unimplemented) GetStats(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3589,6 +3660,20 @@ func (siw *ServerInterfaceWrapper) ListStarredFiles(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetStats operation middleware
+func (siw *ServerInterfaceWrapper) GetStats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStats(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListConnections operation middleware
 func (siw *ServerInterfaceWrapper) ListConnections(w http.ResponseWriter, r *http.Request) {
 
@@ -4514,6 +4599,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/usage", wrapper.GetUsage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/stats", wrapper.GetStats)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/shares", wrapper.ListShares)

@@ -22,6 +22,7 @@ import (
 	"github.com/swayam5342/tributary/internal/httpx/apigen"
 )
 
+// allScopes are the ones a key limited to a folder can hold, so not stats:read.
 var allScopes = []string{httpx.ScopeFilesRead, httpx.ScopeFilesWrite, httpx.ScopeFilesEncryption}
 
 // TestAPIKeys shares one Postgres between its subtests, emptying it each time.
@@ -307,6 +308,14 @@ func testKeyFolder(t *testing.T, f *fixture) {
 	}
 	if created.FolderID == nil || *created.FolderID != folder || created.FolderName == nil || *created.FolderName != "Backups" {
 		t.Errorf("created = %+v", created)
+	}
+	withStats := APIKeyInput{Name: "Stats", Scopes: []string{httpx.ScopeFilesRead, httpx.ScopeStatsRead}, FolderID: &folder}
+	if _, _, err := f.service.CreateAPIKey(f.ctx, user.ID, withStats, client); !errors.Is(err, ErrInvalidAPIKey) {
+		t.Errorf("stats with a folder: error = %v, want ErrInvalidAPIKey", err)
+	}
+	f.key(t, user.ID, httpx.ScopeStatsRead)
+	if _, err := f.pool.Exec(f.ctx, `DELETE FROM api_keys WHERE id <> $1`, created.ID); err != nil {
+		t.Fatal(err)
 	}
 	principal, err := f.service.ResolveAPIKey(f.ctx, token)
 	if err != nil {

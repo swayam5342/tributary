@@ -28,6 +28,8 @@ const (
 	// ScopeFilesEncryption is apart from files:write, so a leaked write key can't
 	// turn encryption off and have later uploads reach Drive readable.
 	ScopeFilesEncryption = "files:encryption"
+	// ScopeStatsRead is totals for the whole account, so a key limited to a folder can't have it.
+	ScopeStatsRead = "stats:read"
 )
 
 // publicRoutes are the only routes reachable without a session. Everything else
@@ -70,6 +72,7 @@ var keyRoutes = map[string]string{
 	"GET /api/v1/uploads/{id}":            ScopeFilesWrite,
 	"DELETE /api/v1/uploads/{id}":         ScopeFilesWrite,
 	"PUT /api/v1/uploads/{id}/chunk":      ScopeFilesWrite,
+	"GET /api/v1/stats":                   ScopeStatsRead,
 }
 
 // KeyRoutes lists the routes an API key can reach, as "METHOD /path", so a feature's tests

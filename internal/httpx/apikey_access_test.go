@@ -53,13 +53,14 @@ func newKeyRouter(t *testing.T, keys APIKeyResolver) http.Handler {
 }
 
 func defaultKeys() fakeKeys {
-	admin := keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption)
+	admin := keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption, ScopeStatsRead)
 	admin.IsAdmin = true
 	return fakeKeys{keys: map[string]Principal{
 		"read":       keyPrincipal(ScopeFilesRead),
 		"write":      keyPrincipal(ScopeFilesWrite),
 		"encryption": keyPrincipal(ScopeFilesEncryption),
-		"all":        keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption),
+		"stats":      keyPrincipal(ScopeStatsRead),
+		"all":        keyPrincipal(ScopeFilesRead, ScopeFilesWrite, ScopeFilesEncryption, ScopeStatsRead),
 		"admin":      admin,
 		"none":       keyPrincipal(),
 	}}
@@ -110,6 +111,7 @@ var wantKeyRoutes = map[string]string{
 	"GET /api/v1/uploads/{id}":            ScopeFilesWrite,
 	"DELETE /api/v1/uploads/{id}":         ScopeFilesWrite,
 	"PUT /api/v1/uploads/{id}/chunk":      ScopeFilesWrite,
+	"GET /api/v1/stats":                   ScopeStatsRead,
 }
 
 func TestAPIKeysReachOnlyTheirListedRoutes(t *testing.T) {
